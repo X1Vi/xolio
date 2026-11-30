@@ -36,6 +36,8 @@ export interface EpubRendition {
   resize(width?: number, height?: number): void;
   next(): Promise<void>;
   prev(): Promise<void>;
+  getContents(): readonly EpubContents[];
+  getRange(cfi: string): Range | null | undefined;
   destroy(): void;
   themes: {
     default(theme: Record<string, Record<string, string>>): void;

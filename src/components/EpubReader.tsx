@@ -11,7 +11,14 @@ import {
   type EpubNavItem,
   type EpubRendition,
 } from '../lib/epub';
-import type { Highlight, JumpRequest, ReaderHandle, ReaderLocation, SelectionInfo } from '../lib/marks';
+import type {
+  AiReaderContext,
+  Highlight,
+  JumpRequest,
+  ReaderHandle,
+  ReaderLocation,
+  SelectionInfo,
+} from '../lib/marks';
 import { findTextRanges } from '../lib/textSearch';
 import { SearchBar, type SearchStatus } from './SearchBar';
 import type { Theme } from '../hooks/useTheme';
@@ -35,6 +42,7 @@ const USER_HIGHLIGHT_STYLES: Record<string, string> = {
 };
 
 const AI_CONTEXT_CHARS = 3000;
+const MAX_AI_CONTEXT_CHARS = 6000;
 
 function aiContextAroundRange(document: Document, range: Range): {
   readonly before: string;
@@ -110,7 +118,67 @@ export function EpubReader(props: EpubReaderProps) {
 
   const getLocation = useCallback((): ReaderLocation | null => lastLocationRef.current, []);
 
-  useImperativeHandle(ref, () => ({ getLocation }), [getLocation]);
+  const getAiContext = useCallback((): Promise<AiReaderContext | null> => {
+    const rendition = renditionRef.current;
+    const host = hostRef.current;
+    if (rendition === null || host === null) {
+      return Promise.resolve(null);
+    }
+    const contentsList = rendition.getContents();
+    const frames = Array.from(host.querySelectorAll('iframe'));
+    const hostRect = host.getBoundingClientRect();
+    let activeIndex = 0;
+    let greatestOverlap = -1;
+    frames.forEach((frame, index) => {
+      const rect = frame.getBoundingClientRect();
+      const overlap = Math.max(
+        0,
+        Math.min(rect.bottom, hostRect.bottom) - Math.max(rect.top, hostRect.top),
+      );
+      if (overlap > greatestOverlap) {
+        greatestOverlap = overlap;
+        activeIndex = index;
+      }
+    });
+
+    const contents = contentsList[activeIndex] ?? contentsList[0];
+    if (contents === undefined) {
+      return Promise.resolve(null);
+    }
+    const rawText = contents.document.body.innerText || contents.document.body.textContent || '';
+    const text = rawText.replace(/\s+/g, ' ').trim();
+    if (text === '') {
+      return Promise.resolve(null);
+    }
+
+    const location = lastLocationRef.current;
+    let center = Math.floor(text.length / 2);
+    if (location?.kind === 'epub') {
+      try {
+        const range = rendition.getRange(location.cfi);
+        if (range !== null && range !== undefined) {
+          const before = range.cloneRange();
+          before.selectNodeContents(contents.document.body);
+          before.setEnd(range.startContainer, range.startOffset);
+          center = Math.min(text.length, Math.max(0, before.toString().length));
+        }
+      } catch {
+        // Fall back to the middle of the section when the CFI cannot be resolved.
+      }
+    }
+
+    const radius = Math.floor(MAX_AI_CONTEXT_CHARS / 2);
+    const start = Math.max(0, center - radius);
+    const end = Math.min(text.length, start + MAX_AI_CONTEXT_CHARS);
+    const sectionTitle =
+      contents.document.querySelector('h1, h2, h3')?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+    return Promise.resolve({
+      text: text.slice(start, end),
+      label: sectionTitle === '' ? 'Current section' : `Current section · ${sectionTitle}`,
+    });
+  }, []);
+
+  useImperativeHandle(ref, () => ({ getLocation, getAiContext }), [getAiContext, getLocation]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');

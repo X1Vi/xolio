@@ -7,7 +7,7 @@ import {
   type PromptAction,
 } from '../ai/prompt';
 import { PROVIDERS, getPreset, resolveModelName } from '../ai/providers';
-import { useAiConfig, validateConfig } from '../ai/settings';
+import { useAiConfig, validateConfig, type AiConfigState } from '../ai/settings';
 import type { ProviderId } from '../ai/types';
 import { useAiQuery } from '../ai/useAiQuery';
 import { MIN_VAULT_PASSPHRASE_LENGTH } from '../ai/vault';
@@ -33,6 +33,10 @@ interface AiPanelProps {
   readonly onClose: () => void;
 }
 
+interface AiPanelViewProps extends AiPanelProps {
+  readonly ai: AiConfigState;
+}
+
 function simplifyPassage(selection: SelectionInfo): string {
   const before = selection.aiContextBefore ?? '';
   const after = selection.aiContextAfter ?? '';
@@ -49,7 +53,12 @@ function simplifyPassage(selection: SelectionInfo): string {
   ].join('\n\n');
 }
 
-export function AiPanel({ selection, onClose }: AiPanelProps) {
+export function AiPanel(props: AiPanelProps) {
+  const ai = useAiConfig();
+  return <AiPanelView {...props} ai={ai} />;
+}
+
+export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
   const {
     config,
     vaultStatus,
@@ -59,7 +68,7 @@ export function AiPanel({ selection, onClose }: AiPanelProps) {
     unlockVault,
     lockVault,
     forgetVault,
-  } = useAiConfig();
+  } = ai;
   const [settingsOpen, setSettingsOpen] = useState(() => validateConfig(config) !== null);
   const [question, setQuestion] = useState('');
   const [lastAction, setLastAction] = useState<string | null>(null);

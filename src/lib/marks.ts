@@ -46,6 +46,11 @@ export interface SelectionInfo {
   readonly location: ReaderLocation;
 }
 
+export interface AiReaderContext {
+  readonly text: string;
+  readonly label: string;
+}
+
 export interface JumpRequest {
   readonly nonce: number;
   readonly location: ReaderLocation;
@@ -54,6 +59,7 @@ export interface JumpRequest {
 
 export interface ReaderHandle {
   getLocation(): ReaderLocation | null;
+  getAiContext(): Promise<AiReaderContext | null>;
 }
 
 const EMPTY_MARKS: MarksBundle = { bookmarks: [], highlights: [] };

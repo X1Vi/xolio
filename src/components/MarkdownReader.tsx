@@ -12,7 +12,14 @@ import { useSearchShortcut } from '../hooks/useSearchShortcut';
 import { contextAroundRange, findAnchoredRange } from '../lib/anchors';
 import type { MarkdownBook } from '../lib/books';
 import { applyHighlights, clearHighlights } from '../lib/highlight';
-import type { Highlight, JumpRequest, ReaderHandle, ReaderLocation, SelectionInfo } from '../lib/marks';
+import type {
+  AiReaderContext,
+  Highlight,
+  JumpRequest,
+  ReaderHandle,
+  ReaderLocation,
+  SelectionInfo,
+} from '../lib/marks';
 import { warmMarkdown } from '../lib/markdownRenderer';
 import {
   computeMarkdownWindow,
@@ -245,7 +252,32 @@ export function MarkdownReader(props: MarkdownReaderProps) {
     };
   }, [virtual, currentPage, pageCount]);
 
-  useImperativeHandle(ref, () => ({ getLocation }), [getLocation]);
+  const getAiContext = useCallback((): Promise<AiReaderContext | null> => {
+    if (pages.length === 0) {
+      return Promise.resolve(null);
+    }
+    let activePage = currentPage;
+    if (!virtual && pages.length > 1) {
+      const viewport = viewportRef.current;
+      if (viewport !== null) {
+        const maxTop = Math.max(1, viewport.scrollHeight - viewport.clientHeight);
+        activePage = Math.min(
+          pages.length - 1,
+          Math.floor((viewport.scrollTop / maxTop) * pages.length),
+        );
+      }
+    }
+    const text = pages[activePage]?.trim() ?? '';
+    if (text === '') {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve({
+      text,
+      label: `Page ${String(activePage + 1)} / ${String(pageCount)}`,
+    });
+  }, [currentPage, pageCount, pages, virtual]);
+
+  useImperativeHandle(ref, () => ({ getLocation, getAiContext }), [getAiContext, getLocation]);
 
   const reportScrollPosition = useCallback(() => {
     const location = getLocation();

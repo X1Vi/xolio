@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import * as pdfjs from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
   EventBus,
   FindState,
@@ -13,7 +14,14 @@ import { useSearchShortcut } from '../hooks/useSearchShortcut';
 import { contextAroundRange, findAnchoredRange } from '../lib/anchors';
 import type { PdfBook } from '../lib/books';
 import { applyHighlights } from '../lib/highlight';
-import type { Highlight, JumpRequest, ReaderHandle, ReaderLocation, SelectionInfo } from '../lib/marks';
+import type {
+  AiReaderContext,
+  Highlight,
+  JumpRequest,
+  ReaderHandle,
+  ReaderLocation,
+  SelectionInfo,
+} from '../lib/marks';
 import '../lib/pdf';
 import { SearchBar, type SearchStatus } from './SearchBar';
 
@@ -60,6 +68,7 @@ export function PdfReader(props: PdfReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerElementRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<PDFViewer | null>(null);
+  const documentRef = useRef<PDFDocumentProxy | null>(null);
   const eventBusRef = useRef<EventBus | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const highlightsRef = useRef<readonly Highlight[]>(highlights);
@@ -206,6 +215,7 @@ export function PdfReader(props: PdfReaderProps) {
           void pdfDocument.destroy();
           return;
         }
+        documentRef.current = pdfDocument;
         setNumPages(pdfDocument.numPages);
         viewer.setDocument(pdfDocument);
         linkService.setDocument(pdfDocument, null);
@@ -226,6 +236,7 @@ export function PdfReader(props: PdfReaderProps) {
       eventBus.off('textlayerrendered', paintUserHighlights);
       viewer.cleanup();
       viewerRef.current = null;
+      documentRef.current = null;
       eventBusRef.current = null;
       void loadingTask.destroy();
     };
@@ -255,7 +266,27 @@ export function PdfReader(props: PdfReaderProps) {
     return { kind: 'pdf', page, label: `Page ${String(page)} / ${String(numPagesRef.current)}` };
   }, []);
 
-  useImperativeHandle(ref, () => ({ getLocation }), [getLocation]);
+  const getAiContext = useCallback(async (): Promise<AiReaderContext | null> => {
+    const document = documentRef.current;
+    const viewer = viewerRef.current;
+    if (document === null || viewer === null) {
+      return null;
+    }
+    const pageNumber = viewer.currentPageNumber;
+    const page = await document.getPage(pageNumber);
+    const content = await page.getTextContent();
+    const text = content.items
+      .map((item) => ('str' in item ? item.str : ''))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (text === '') {
+      return null;
+    }
+    return { text, label: `Page ${String(pageNumber)} / ${String(document.numPages)}` };
+  }, []);
+
+  useImperativeHandle(ref, () => ({ getLocation, getAiContext }), [getAiContext, getLocation]);
 
   useEffect(() => {
     const handler = (): void => {

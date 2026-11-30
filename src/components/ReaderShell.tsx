@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useAiConfig } from '../ai/settings';
 import type { Theme } from '../hooks/useTheme';
 import { useReaderSettings } from '../hooks/useReaderSettings';
 import type { Book } from '../lib/books';
@@ -8,6 +9,7 @@ import { DisplaySettings } from './DisplaySettings';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
   useMarks,
+  type AiReaderContext,
   type JumpRequest,
   type ReaderHandle,
   type ReaderLocation,
@@ -28,10 +30,22 @@ const EpubReader = lazy(() =>
 const MarkdownReader = lazy(() =>
   import('./MarkdownReader').then((module) => ({ default: module.MarkdownReader })),
 );
-const AiPanel = lazy(() => import('./AiPanel').then((module) => ({ default: module.AiPanel })));
+const AiPanel = lazy(() =>
+  import('./AiPanel').then((module) => ({ default: module.AiPanelView })),
+);
+const TranslatePage = lazy(() =>
+  import('./TranslatePage').then((module) => ({ default: module.TranslatePage })),
+);
 const MarksPanel = lazy(() =>
   import('./MarksPanel').then((module) => ({ default: module.MarksPanel })),
 );
+
+const EMPTY_SELECTION: SelectionInfo = {
+  text: '',
+  prefix: '',
+  suffix: '',
+  location: { kind: 'markdown', page: 0, label: 'Reader' },
+};
 
 interface ReaderShellProps {
   readonly entryId: string;
@@ -55,9 +69,14 @@ export function ReaderShell(props: ReaderShellProps) {
     resolveInitialJump(entryId, marks),
   );
   const [aiOpen, setAiOpen] = useState(false);
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const [translateContext, setTranslateContext] = useState<AiReaderContext | null>(null);
+  const [translateLoading, setTranslateLoading] = useState(false);
+  const [translateNotice, setTranslateNotice] = useState<string | null>(null);
   const [marksOpen, setMarksOpen] = useState(false);
   const [displayOpen, setDisplayOpen] = useState(false);
   const { settings: display, updateSettings, resetSettings } = useReaderSettings();
+  const ai = useAiConfig();
 
   useEffect(() => {
     saveLastBookId(entryId);
@@ -89,6 +108,38 @@ export function ReaderShell(props: ReaderShellProps) {
       ...(target.quote === undefined ? {} : { quote: target.quote }),
     }));
   }, []);
+
+  const openTranslate = useCallback(() => {
+    const reader = readerRef.current;
+    if (reader === null) {
+      return;
+    }
+    setTranslateLoading(true);
+    setTranslateNotice(null);
+    void reader
+      .getAiContext()
+      .catch(() => null)
+      .then((context) => {
+        if (context !== null) {
+          setTranslateContext(context);
+          setTranslateOpen(true);
+          setAiOpen(false);
+          return;
+        }
+        if (selection !== null && selection.text.trim() !== '') {
+          setTranslateContext({ text: selection.text, label: 'Selected text' });
+          setTranslateOpen(true);
+          setAiOpen(false);
+          return;
+        }
+        setTranslateNotice(
+          'No page text is available to translate. Select text or open another page.',
+        );
+      })
+      .finally(() => {
+        setTranslateLoading(false);
+      });
+  }, [selection]);
 
   const markCount = marks.bookmarks.length + marks.highlights.length;
   const currentLocation = location;
@@ -142,12 +193,21 @@ export function ReaderShell(props: ReaderShellProps) {
           <button
             type="button"
             className="icon-button ai-toggle"
-            disabled={selection === null}
             onClick={() => {
+              setTranslateOpen(false);
               setAiOpen(true);
             }}
           >
             <UiIcon name="sparkles" /><span className="action-label">Ask AI</span>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            disabled={translateLoading || currentLocation === null}
+            onClick={openTranslate}
+            aria-busy={translateLoading}
+          >
+            <UiIcon name="translate" /><span className="action-label">{translateLoading ? 'Reading…' : 'Translate'}</span>
           </button>
           <button
             type="button"
@@ -206,6 +266,11 @@ export function ReaderShell(props: ReaderShellProps) {
         />
       )}
       {error !== null && <div className="reader-error">{error}</div>}
+      {translateNotice !== null && (
+        <div className="reader-error" role="status">
+          {translateNotice}
+        </div>
+      )}
       <div className="app-body">
         {marksOpen && (
           <Suspense fallback={null}>
@@ -259,12 +324,28 @@ export function ReaderShell(props: ReaderShellProps) {
             )}
           </ErrorBoundary>
         </Suspense>
-        {aiOpen && selection !== null && (
+        {aiOpen && (
           <Suspense fallback={null}>
             <AiPanel
-              selection={selection}
+              selection={selection ?? EMPTY_SELECTION}
+              ai={ai}
               onClose={() => {
                 setAiOpen(false);
+              }}
+            />
+          </Suspense>
+        )}
+        {translateOpen && translateContext !== null && (
+          <Suspense fallback={null}>
+            <TranslatePage
+              context={translateContext}
+              config={ai.config}
+              onClose={() => {
+                setTranslateOpen(false);
+              }}
+              onOpenSettings={() => {
+                setTranslateOpen(false);
+                setAiOpen(true);
               }}
             />
           </Suspense>

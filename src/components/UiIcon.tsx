@@ -17,6 +17,7 @@ interface UiIconProps {
     | 'sparkles'
     | 'sun'
     | 'trash'
+    | 'translate'
     | 'tune';
   readonly size?: number;
 }
@@ -37,6 +38,7 @@ const paths: Record<UiIconProps['name'], ReactNode> = {
   sparkles: <><path d="m12 3-1 3.5L7.5 8l3.5 1.5 1 3.5 1.5-3.5L17 8l-3.5-1.5Z" /><path d="m5 14-.7 2.3L2 17l2.3.7L5 20l.7-2.3L8 17l-2.3-.7Z" /><path d="m19 13-.5 1.5L17 15l1.5.5L19 17l.5-1.5L21 15l-1.5-.5Z" /></>,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
   trash: <><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6" /><path d="M10 11v6M14 11v6" /></>,
+  translate: <><path d="M4 5h9" /><path d="M8.5 3v2c0 4.4-2.7 8-7 9" /><path d="M5.5 9c1.4 2.6 3.6 4.7 6 5.8" /><path d="m14 21 4-10 4 10" /><path d="M15.5 18h5" /></>,
   tune: <><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></>,
 };
 

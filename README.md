@@ -15,6 +15,7 @@ Xolio has no application server or account system. Books are opened locally. **W
 - Page navigation, PDF zoom, EPUB contents, and virtualized Markdown that renders large files as you scroll.
 - Light and dark reader themes, plus reader display controls for text size, line spacing, and page width.
 - Optional AI actions: Simplify, Explain, Summarize, Key points, Stress test, Define terms, Context, Quiz me, and custom questions.
+- Full-page AI translation into English, with a glossary you can hover, tap, or focus on any word to see its meaning.
 - Streaming AI responses with Markdown, mathematical notation, and chemical equations.
 
 ## Run locally
@@ -51,11 +52,13 @@ Open **Ask AI → Settings**, then:
 4. Optionally select **Save key securely** and create a local vault password. The key is encrypted and then unlocked automatically on this device, so it stays available after reopening Xolio.
 5. Use **Test connection**, then select a passage and ask a question.
 
+Use **Translate** in the reader header to open a full-page English translation of the page you are reading. Hover, tap, or focus a word in the original passage to see its meaning. Translate uses the same provider, model, key, and endpoint as Ask AI, and it sends the current page text to that provider.
+
 The application includes presets for OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, xAI (Grok), Mistral, Ollama, and custom OpenAI-compatible endpoints. Suggested model names are conveniences; availability depends on your provider account. Use a custom model name when a preset is unavailable. Provider adapter tests cover every preset, and **Test connection** makes a small real request with the selected credentials before reporting success.
 
 Remote endpoints must use HTTPS. HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1`. URLs containing credentials, query parameters, or fragments are rejected. Enter authentication in the API key field. Changing a provider or endpoint clears its key to prevent forwarding credentials to a different service.
 
-**AI requests can incur provider charges**, including Test connection. There is no shared or bundled API key. Responses are limited to 2,048 output tokens (32,768 for DeepSeek, whose V4 models enable reasoning by default and count reasoning tokens against the output budget) with a two-minute request timeout; connection tests have a 30-second timeout. The Stop button and closing the AI panel cancel the browser request. Provider-side processing or billing may still continue after cancellation.
+**AI requests can incur provider charges**, including Test connection. There is no shared or bundled API key. Ask AI responses are limited to 2,048 output tokens, and translation requests to 8,192 output tokens. DeepSeek uses 32,768 for both because its V4 models enable reasoning by default and count reasoning tokens against the output budget. Requests have a two-minute timeout; connection tests have a 30-second timeout. The Stop button and closing the AI panel or translator cancel the browser request. Provider-side processing or billing may still continue after cancellation.
 
 ### Local models and browser access
 
@@ -68,7 +71,7 @@ Some remote providers or gateways block direct browser calls. The DeepSeek prese
 ## Privacy and storage
 
 - Books, library metadata, bookmarks, and highlights are stored in the browser or accessed through user-approved file handles. Xolio has no sync or upload backend and includes no analytics integration.
-- AI sends the selection, instructions, and question directly to your configured provider. Responses remain in memory and are not saved as conversation history.
+- AI sends the selection, instructions, and question directly to your configured provider. Translate sends the current page text instead of a selection. Responses remain in memory and are not saved as conversation history.
 - Keys stay in memory by default. Closing or reloading the app discards keys that were not saved securely.
 - **Save key securely** encrypts the key locally with AES-256-GCM. Its encryption key is derived from the vault password with PBKDF2-HMAC-SHA-256, a unique random salt, and 600,000 iterations. The password is stored alongside the vault to unlock it automatically on this device, so the saved key persists across reloads and stays unlocked until you choose **Lock now** or **Forget saved key**.
 - Local encryption protects a locked key copied from browser storage, but it cannot protect an unlocked key from malicious browser extensions or JavaScript running on the same origin. Use a dedicated origin and do not save keys on shared devices.
