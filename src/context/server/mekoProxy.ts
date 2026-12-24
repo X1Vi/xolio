@@ -4,8 +4,8 @@
  * is forwarded upstream only; it is never stored, logged, or echoed back.
  */
 
-const UPSTREAM_API = "https://api.mekodata.ai/api/v1";
-const UPSTREAM_MCP = "https://mcp.mekodata.ai/mcp";
+import { mekoApiBase, mekoApiOrigin, mekoMcpUrl } from "./mekoConfig";
+
 const USER_AGENT = "Xolio/0.6 (+https://github.com/X1Vi/xolio)";
 const ALLOWED_REST_METHODS = new Set(["GET", "POST", "PATCH", "DELETE"]);
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
@@ -41,15 +41,18 @@ function forwardHeaders(contentType: string | null): Headers {
 }
 
 function isAllowedUploadHost(url: URL): boolean {
-  if (url.protocol !== "https:") return false;
   if (url.username !== "" || url.password !== "") return false;
   const host = url.hostname.toLowerCase();
-  return (
-    host === "api.mekodata.ai" ||
-    host.endsWith(".mekodata.ai") ||
-    host === "s3.amazonaws.com" ||
-    host.endsWith(".amazonaws.com")
-  );
+  const allowedCloudHost =
+    url.protocol === "https:" &&
+    (host === "api.mekodata.ai" ||
+      host.endsWith(".mekodata.ai") ||
+      host === "s3.amazonaws.com" ||
+      host.endsWith(".amazonaws.com"));
+  if (allowedCloudHost) return true;
+  // Local or self-hosted Meko hands back upload URLs on its own configured origin.
+  const configuredOrigin = mekoApiOrigin();
+  return configuredOrigin !== null && url.origin === configuredOrigin;
 }
 
 async function proxyRest(request: Request, url: URL): Promise<Response> {
@@ -71,7 +74,7 @@ async function proxyRest(request: Request, url: URL): Promise<Response> {
   if (splat === "" || splat.includes("..") || splat.includes("\\")) {
     return jsonError(400, "BAD_PATH", "A valid Meko API path is required.", "rest");
   }
-  const upstream = new URL(`${UPSTREAM_API}/${splat}`);
+  const upstream = new URL(`${mekoApiBase()}/${splat}`);
   upstream.search = url.search;
   const hasBody = method !== "GET";
   try {
@@ -115,7 +118,7 @@ async function proxyMcp(request: Request): Promise<Response> {
     return jsonError(400, "BAD_REQUEST", "Invalid MCP request body.");
   }
   try {
-    const response = await fetch(UPSTREAM_MCP, {
+    const response = await fetch(mekoMcpUrl(), {
       method: "POST",
       headers: {
         Authorization: authorization,

@@ -64,13 +64,18 @@ describe("Desktop context file", () => {
     expect(data.clusters?.[0]?.sourceIds).toEqual(["doc_1"]);
   });
 
-  it("passes the Meko account id as user_id when creating a datapack", async () => {
+  it("normalizes Meko's datapack_id response and passes the account id as user_id", async () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve(
-        new Response(JSON.stringify({ data: { id: "dp_1", name: "Xolio Lab" } }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
+        new Response(
+          JSON.stringify({
+            data: { datapack_id: "dp_1", agent_id: "agent_1", name: "Xolio Lab" },
+          }),
+          {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -80,12 +85,29 @@ describe("Desktop context file", () => {
       "Context",
       "account-uuid",
     );
-    expect(created.id).toBe("dp_1");
+    expect(created).toEqual({ id: "dp_1", name: "Xolio Lab" });
     const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const rawBody = call[1].body;
     if (typeof rawBody !== "string") throw new Error("Expected a JSON string request body");
     const body = JSON.parse(rawBody) as Record<string, unknown>;
     expect(body["user_id"]).toBe("account-uuid");
     expect(body["name"]).toBe("Xolio Lab");
+  });
+
+  it("rejects a datapack creation response without an id", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ data: { name: "Xolio Lab" } }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      ),
+    );
+    await expect(
+      createDatapack({ apiKey: "test-token", datapackId: "" }, "Xolio Lab", "Context"),
+    ).rejects.toThrow("did not return its ID");
   });
 });

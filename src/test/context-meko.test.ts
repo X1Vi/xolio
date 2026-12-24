@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("pdfjs-dist", () => ({
   GlobalWorkerOptions: { workerSrc: "" },
@@ -8,6 +8,7 @@ vi.mock("pdfjs-dist", () => ({
 import { buildIndexFromMarkdownText } from "../context/extract";
 import {
   indexToMarkdownBundle,
+  listDatapacks,
   mcpUrl,
   parseContextSearch,
   parseHitMetadata,
@@ -27,6 +28,47 @@ const meta = {
 };
 
 describe("Meko client adapters", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("normalizes datapack list items from paged and array responses", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              items: [
+                {
+                  datapack_id: "dp_page",
+                  datapack_name: "Workspace",
+                  description: "Team context",
+                  grant: "owner",
+                },
+              ],
+              has_more: false,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ datapack_id: "dp_array", datapack_name: "default" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const config = { apiKey: "key", datapackId: "" };
+    expect(await listDatapacks(config)).toEqual([
+      { id: "dp_page", name: "Workspace", description: "Team context" },
+    ]);
+    expect(await listDatapacks(config)).toEqual([{ id: "dp_array", name: "default" }]);
+  });
+
   it("builds same-origin proxy URLs and respects a custom proxy base", () => {
     const empty = { apiKey: "key", datapackId: "dp" };
     expect(restBaseUrl(empty)).toBe("/api/context/meko/rest");

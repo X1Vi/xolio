@@ -14,7 +14,12 @@ import {
 } from "./icons";
 import { useMemo, useState } from "react";
 import { callLlm } from "../context/llm";
-import { createDatapack, listDatapacks, type MekoDatapack } from "../context/meko/client";
+import {
+  MekoError,
+  createDatapack,
+  listDatapacks,
+  type MekoDatapack,
+} from "../context/meko/client";
 import { isPreparedForMeko } from "../context/service";
 import type { EngineKind } from "../context/types";
 import { errorMessage } from "../context/util";
@@ -47,6 +52,23 @@ const ENGINE_COPY: Record<EngineKind, { readonly title: string; readonly body: s
     body: "Uploads indexed source text to your Meko datapack and uses Meko's context_search, memory_search, and memory_add tools through this app's same-origin proxy. Retrieval and shared memory run on Meko's servers; answer generation still uses your chosen AI provider and model. Requires a Meko API key and account ID; Connect & prepare reuses an existing datapack or asks Meko to create one.",
   },
 };
+
+function datapackCreationHint(cause: unknown): string {
+  const base = errorMessage(cause, "Datapack creation failed.");
+  if (!(cause instanceof MekoError)) {
+    return `${base} Paste an existing or shared datapack ID above, or retry later.`;
+  }
+  if (cause.status === 402 || cause.code === "FREE_TIER_DATAPACK_LIMIT") {
+    return `${base} This Free Meko account has used all 10 lifetime datapack slots (deleting a datapack does not free one). Paste an existing or shared datapack ID, or upgrade the Meko plan.`;
+  }
+  if (cause.status === 409 || cause.code === "CONFLICT") {
+    return `${base} A datapack with that name already exists — run Connect & prepare again to list and select it, or paste its ID above.`;
+  }
+  if (cause.status === 500 || cause.code === "INTERNAL_ERROR") {
+    return `${base} Meko Cloud is currently failing to provision datapacks for some accounts (known upstream issue). Retry later, paste an existing or shared datapack ID, or run against local Meko with the MEKO_API_BASE / MEKO_MCP_URL proxy settings.`;
+  }
+  return `${base} Paste an existing or shared datapack ID above, or retry later.`;
+}
 
 export function SettingsPanel(props: LabPanelProps) {
   const {
@@ -157,10 +179,9 @@ export function SettingsPanel(props: LabPanelProps) {
     } catch (cause) {
       setMekoTest({
         status: "error",
-        message: `Connected to Meko, but no datapack was found and creation failed: ${errorMessage(
+        message: `Connected to Meko, but no datapack was found and creation failed: ${datapackCreationHint(
           cause,
-          "Datapack creation failed.",
-        )} Paste an existing or shared datapack ID above, or retry later.`,
+        )}`,
       });
     }
   };
