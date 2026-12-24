@@ -170,6 +170,18 @@ Keep changes focused and add regression tests for behavior changes. Do not inclu
 - Browser capabilities affect file linking and highlight rendering. Test target browsers with representative books.
 - This release does not include automated end-to-end coverage of every document format or live AI provider. Provider compatibility and deployment headers need verification in the target environment.
 
+## Meko Context engine (optional)
+
+The Lab's Meko engine uses `MEKO_API_BASE` (default `https://api.mekodata.ai/api/v1`) and `MEKO_MCP_URL` (default `https://mcp.mekodata.ai/mcp`) through the same-origin proxy routes. To test against a local open-source Meko (`meko serve`, REST at `http://127.0.0.1:7777/api/v1`, MCP at `http://127.0.0.1:7777/mcp`), start the dev server with:
+
+```sh
+MEKO_API_BASE=http://127.0.0.1:7777/api/v1 \
+MEKO_MCP_URL=http://127.0.0.1:7777/mcp \
+npm run dev
+```
+
+In Lab → Settings, paste the token printed by `meko token` as the Meko API key. Leave account ID blank and press **Connect & prepare datapack**; local Meko creates or selects a datapack automatically. For a deployed Worker, set the same values as Wrangler vars.
+
 ## License
 
 Xolio's application code is licensed under the [MIT License](LICENSE). Third-party packages retain their own licenses; see their installed package metadata and notices when redistributing bundled dependencies. The license does not grant rights to books opened in the reader.

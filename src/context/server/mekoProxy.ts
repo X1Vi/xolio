@@ -4,7 +4,7 @@
  * is forwarded upstream only; it is never stored, logged, or echoed back.
  */
 
-import { mekoApiBase, mekoApiOrigin, mekoMcpUrl } from "./mekoConfig";
+import { isNullBodyStatus, mekoApiBase, mekoApiOrigin, mekoMcpUrl } from "./mekoConfig";
 
 const USER_AGENT = "Xolio/0.6 (+https://github.com/X1Vi/xolio)";
 const ALLOWED_REST_METHODS = new Set(["GET", "POST", "PATCH", "DELETE"]);
@@ -96,7 +96,7 @@ async function proxyRest(request: Request, url: URL): Promise<Response> {
       signal: AbortSignal.timeout(40_000),
     });
     const text = await response.text();
-    return new Response(text, {
+    return new Response(isNullBodyStatus(response.status) ? null : text, {
       status: response.status,
       headers: forwardHeaders(response.headers.get("Content-Type")),
     });
@@ -179,7 +179,7 @@ async function proxyUpload(request: Request, url: URL): Promise<Response> {
       signal: AbortSignal.timeout(60_000),
     });
     const text = await response.text();
-    return new Response(text, {
+    return new Response(isNullBodyStatus(response.status) ? null : text, {
       status: response.status,
       headers: forwardHeaders(response.headers.get("Content-Type") ?? "text/plain"),
     });

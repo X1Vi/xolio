@@ -16,6 +16,7 @@ import {
   parseMemoryHits,
   parseXrefFromText,
   restBaseUrl,
+  unwrapMcpPayload,
   uploadProxyUrl,
 } from "../context/meko/client";
 
@@ -102,6 +103,21 @@ describe("Meko client adapters", () => {
     expect(recovered.ref?.chapter).toBe(1);
     expect(recovered.ref?.section).toBe("Section A");
     expect(recovered.cleanText).toBe(chunk?.text);
+  });
+
+  it("unwraps Meko's structuredContent result envelopes for search and memory tools", () => {
+    const search = unwrapMcpPayload({
+      result: JSON.stringify({
+        results: { knowledge_base: [{ chunk_text: "Terrain passage", rerank_score: 0.9 }] },
+      }),
+    });
+    expect(parseContextSearch(search).knowledgeBase[0]?.text).toBe("Terrain passage");
+    const memory = unwrapMcpPayload({
+      result: JSON.stringify({ results: [{ id: "m1", memory: "Remember this" }] }),
+    });
+    expect(parseMemoryHits(memory)[0]?.text).toBe("Remember this");
+    expect(unwrapMcpPayload({ results: [] })).toEqual({ results: [] });
+    expect(unwrapMcpPayload('[{"id":"1"}]')).toEqual([{ id: "1" }]);
   });
 
   it("parses context_search knowledge base, memory, and conversation hits", () => {

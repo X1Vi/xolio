@@ -1,5 +1,23 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { handleMekoProxy } from './src/context/server/mekoProxy';
+
+// Minimal Node HTTP shapes for the Vite middleware. Node's global types are
+// intentionally not part of this project's tsconfig.
+interface DevProxyRequest {
+  url?: string;
+  method?: string;
+  headers: Record<string, string | string[] | undefined>;
+  on(event: 'data', listener: (chunk: Uint8Array) => void): void;
+  on(event: 'end', listener: () => void): void;
+  on(event: 'error', listener: (error: Error) => void): void;
+}
+
+interface DevProxyResponse {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  end(body?: Uint8Array): void;
+}
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -26,6 +44,79 @@ const securityHeaders = {
 export default defineConfig({
   plugins: [
     react(),
+    {
+      // The production Worker serves /api/context/meko/* through handleMekoProxy.
+      // Reuse the same handler in Vite dev so local Meko works without Wrangler.
+      name: 'xolio-meko-dev-proxy',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use((rawReq, rawRes, next) => {
+          const req = rawReq as unknown as DevProxyRequest;
+          const res = rawRes as unknown as DevProxyResponse;
+          void (async () => {
+            const requestUrl = req.url ?? '';
+            if (!requestUrl.startsWith('/api/context/meko/')) {
+              next();
+              return;
+            }
+            try {
+              const hostHeader = req.headers['host'];
+              const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader) ?? '127.0.0.1';
+              const url = new URL(requestUrl, `http://${host}`);
+              const headers = new Headers();
+              for (const [key, value] of Object.entries(req.headers)) {
+                if (value === undefined) continue;
+                if (Array.isArray(value)) {
+                  for (const item of value) headers.append(key, item);
+                } else {
+                  headers.set(key, value);
+                }
+              }
+              const hasBody = req.method !== undefined && req.method !== 'GET' && req.method !== 'HEAD';
+              const chunks: Uint8Array<ArrayBuffer>[] = [];
+              if (hasBody) {
+                await new Promise<void>((resolve, reject) => {
+                  req.on('data', (chunk) => {
+                    chunks.push(new Uint8Array(chunk));
+                  });
+                  req.on('end', () => {
+                    resolve();
+                  });
+                  req.on('error', reject);
+                });
+              }
+              const request = new Request(url, {
+                method: req.method ?? 'GET',
+                headers,
+                ...(hasBody ? { body: new Blob(chunks) } : {}),
+              });
+              const response = await handleMekoProxy(request, url);
+              if (response === null) {
+                next();
+                return;
+              }
+              res.statusCode = response.status;
+              response.headers.forEach((value, key) => {
+                res.setHeader(key, value);
+              });
+              res.end(new Uint8Array(await response.arrayBuffer()));
+            } catch (cause) {
+              server.config.logger.error(`Meko dev proxy failed: ${String(cause)}`);
+              res.statusCode = 502;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(
+                new TextEncoder().encode(
+                  JSON.stringify({
+                    data: null,
+                    error: { code: 'UPSTREAM_ERROR', message: 'Meko dev proxy failed.' },
+                  }),
+                ),
+              );
+            }
+          })();
+        });
+      },
+    },
     {
       name: 'xolio-production-security',
       apply: 'build',

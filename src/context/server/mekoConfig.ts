@@ -27,6 +27,11 @@ export function mekoMcpUrl(): string {
   return envValue("MEKO_MCP_URL") || DEFAULT_MEKO_MCP_URL;
 }
 
+/** Statuses that must not carry a body in a Fetch Response. */
+export function isNullBodyStatus(status: number): boolean {
+  return status === 101 || status === 204 || status === 205 || status === 304;
+}
+
 /** Origin of the configured Meko API, also allowed as a local/self-hosted upload target. */
 export function mekoApiOrigin(): string | null {
   try {

@@ -221,6 +221,40 @@ function parseJsonRpcMessages(text: string): JsonRpcResponse[] {
   return messages;
 }
 
+/**
+ * Meko's MCP server can wrap tool output as `structuredContent: { result: "<json>" }`.
+ * Unwrap single-key `result` envelopes and JSON strings so callers get the
+ * documented payload (`{ results: ... }`, `{ results: [...] }`, etc.) for both
+ * Meko Cloud and local Meko.
+ */
+export function unwrapMcpPayload(value: unknown): unknown {
+  let current = value;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (typeof current === "string") {
+      const trimmed = current.trim();
+      if (!(trimmed.startsWith("{") || trimmed.startsWith("["))) return current;
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (parsed === current) return current;
+        current = parsed;
+        continue;
+      } catch {
+        return current;
+      }
+    }
+    if (typeof current === "object" && current !== null && !Array.isArray(current)) {
+      const record = current as Record<string, unknown>;
+      const keys = Object.keys(record);
+      if (keys.length === 1 && keys[0] === "result" && record["result"] !== undefined) {
+        current = record["result"];
+        continue;
+      }
+    }
+    return current;
+  }
+  return current;
+}
+
 /** Call one Meko MCP tool and return its decoded payload. */
 export async function mcpCall(
   config: MekoClientConfig,
@@ -289,6 +323,7 @@ export async function mcpCall(
       payload = contentText;
     }
   }
+  payload = unwrapMcpPayload(payload);
   if (typeof payload === "object" && payload !== null && !Array.isArray(payload)) {
     const record = payload as Record<string, unknown>;
     if (typeof record["error"] === "string") {
