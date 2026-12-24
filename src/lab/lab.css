@@ -4052,36 +4052,98 @@
 
 .lab-app-ask .lab-chat-web-search {
   display: inline-flex;
-  min-height: 1.65rem;
+  min-height: 2rem;
   align-items: center;
-  gap: 0.32rem;
-  padding: 0.2rem 0.48rem;
-  border: 1px solid var(--lab-border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--lab-muted);
-  font-size: 0.68rem;
-  font-weight: 600;
+  gap: 0.42rem;
+  padding: 0.24rem 0.4rem 0.24rem 0.62rem;
+  border: 1px solid color-mix(in srgb, var(--lab-border) 84%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lab-bg) 48%, var(--lab-panel));
+  color: var(--lab-text);
+  font-size: 0.72rem;
+  font-weight: 650;
   cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
   white-space: nowrap;
 }
 
+.lab-app-ask .lab-chat-web-search:hover:not(:has(input:disabled)) {
+  border-color: color-mix(in srgb, var(--lab-accent) 42%, var(--lab-border));
+}
+
+.lab-app-ask .lab-chat-web-search:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lab-accent) 20%, transparent);
+}
+
+.lab-app-ask .lab-chat-web-search > svg {
+  order: 0;
+  flex: 0 0 auto;
+  color: var(--lab-muted);
+}
+
+.lab-app-ask .lab-chat-web-search > span {
+  order: 1;
+}
+
 .lab-app-ask .lab-chat-web-search input {
-  width: 0.82rem;
-  height: 0.82rem;
-  margin: 0;
-  accent-color: var(--lab-accent);
+  position: relative;
+  order: 2;
+  width: 1.8rem;
+  height: 1rem;
+  flex: 0 0 1.8rem;
+  margin: 0 0 0 0.12rem;
+  appearance: none;
+  border: 1px solid var(--lab-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lab-muted) 24%, var(--lab-panel));
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease;
+}
+
+.lab-app-ask .lab-chat-web-search input::before {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--lab-panel);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 20%);
+  content: "";
+  transition: transform 0.16s ease;
+}
+
+.lab-app-ask .lab-chat-web-search input:checked {
+  border-color: var(--lab-accent);
+  background: var(--lab-accent);
+}
+
+.lab-app-ask .lab-chat-web-search input:checked::before {
+  transform: translateX(12px);
+}
+
+.lab-app-ask .lab-chat-web-search input:focus-visible {
+  outline: 0;
 }
 
 .lab-app-ask .lab-chat-web-search.is-active {
-  border-color: color-mix(in srgb, var(--lab-accent) 46%, var(--lab-border));
-  background: color-mix(in srgb, var(--lab-accent) 7%, var(--lab-panel));
-  color: var(--lab-text);
+  border-color: color-mix(in srgb, var(--lab-accent) 32%, var(--lab-border));
+  background: color-mix(in srgb, var(--lab-accent) 8%, var(--lab-panel));
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--lab-accent) 9%, transparent);
 }
 
 .lab-app-ask .lab-chat-web-search:has(input:disabled) {
   cursor: not-allowed;
-  opacity: 0.58;
+  opacity: 0.52;
+}
+
+.lab-app-ask .lab-chat-web-search input:disabled {
+  cursor: not-allowed;
 }
 
 .lab-app-ask .lab-chat-web-search-note {
