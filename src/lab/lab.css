@@ -4132,9 +4132,29 @@
 }
 
 .lab-app-ask .lab-chat-web-search.is-active {
-  border-color: color-mix(in srgb, var(--lab-accent) 32%, var(--lab-border));
-  background: color-mix(in srgb, var(--lab-accent) 8%, var(--lab-panel));
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--lab-accent) 9%, transparent);
+  border-color: var(--lab-accent);
+  background: var(--lab-accent);
+  color: #fff;
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--lab-accent) 24%, transparent);
+}
+
+.lab-app-ask .lab-chat-web-search.is-active > svg {
+  color: #fff;
+}
+
+.lab-app-ask .lab-chat-web-search.is-active input:checked {
+  border-color: #fff;
+  background: #fff;
+}
+
+.lab-app-ask .lab-chat-web-search.is-active input:checked::before {
+  background: var(--lab-accent);
+}
+
+.lab-app-ask .lab-chat-web-search.is-active:focus-within {
+  box-shadow:
+    0 3px 9px color-mix(in srgb, var(--lab-accent) 24%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--lab-accent) 24%, transparent);
 }
 
 .lab-app-ask .lab-chat-web-search:has(input:disabled) {
