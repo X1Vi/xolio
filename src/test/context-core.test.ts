@@ -19,7 +19,13 @@ import {
   retrieveFromIndexes,
   tokenize,
 } from "../context/native/retrieve";
-import { auditCitations, formatTokens, formatUsd, totalsFromSteps } from "../context/trace";
+import {
+  auditCitations,
+  auditQuotes,
+  formatTokens,
+  formatUsd,
+  totalsFromSteps,
+} from "../context/trace";
 import { INDEX_LIMITS, type DocumentIndex, type TraceStep } from "../context/types";
 
 const baseMeta = {
@@ -325,6 +331,22 @@ describe("trace helpers", () => {
     const unknownAudit = auditCitations("See [Ch. 9] and [Memory · Book memory].", steps);
     expect(unknownAudit.unknown).toEqual(["Ch. 9", "Memory · Book memory"]);
     expect(unknownAudit.citedRefs).toHaveLength(0);
+  });
+
+  it("checks quoted spans against source passages and flags invented quotes", () => {
+    const sources = [
+      "Speed is the essence of successful military action.",
+      "Strategy depends on deception and careful terrain assessment.",
+    ];
+    const audit = auditQuotes(
+      'The book says “speed is the essence of successful military action” and "all debts are forgiven after 30 days". It also says "deception ... terrain assessment" [Ch. 1]. Code `"not a quote"` is ignored.',
+      sources,
+    );
+    expect(audit.total).toBe(3);
+    expect(audit.verified).toBe(2);
+    expect(audit.unverified).toBe(1);
+    const missing = audit.entries.find((entry) => !entry.verified);
+    expect(missing?.quote).toContain("all debts");
   });
 
   it("maps numeric citations to passages and falls back when steps have no answer refs", () => {

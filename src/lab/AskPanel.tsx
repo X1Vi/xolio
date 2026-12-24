@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgents, type AgentMode } from "../context/agents";
 import { XOLIO_LAB_FILE, type ChatRecord, writeDesktopFile } from "../context/desktopStore";
 import { addContextDoc, createEngine } from "../context/service";
-import { auditCitations, formatTokens, formatUsd } from "../context/trace";
+import { auditCitations, auditQuotes, formatTokens, formatUsd } from "../context/trace";
 import type { EngineKind, RetrievedPassage, TraceStep } from "../context/types";
 import { errorMessage } from "../context/util";
 import { supportsWebSearch } from "../ai/providers";
@@ -375,6 +375,14 @@ export function AskPanel(props: LabPanelProps) {
   const audit =
     activeChat !== null
       ? auditCitations(activeChat.answer, activeChat.steps, activeChat.passages)
+      : null;
+  const quoteAudit =
+    activeChat !== null
+      ? (activeChat.quoteAudit ??
+        auditQuotes(
+          activeChat.answer,
+          activeChat.passages.map((passage) => passage.text),
+        ))
       : null;
   const evidenceVisible =
     activeChat !== null &&
@@ -1074,6 +1082,30 @@ export function AskPanel(props: LabPanelProps) {
                     <p className="lab-muted lab-small">
                       Matched: {audit.citedRefs.map((ref) => ref.label).join(" · ")}
                     </p>
+                  )}
+                  {quoteAudit !== null && quoteAudit.total > 0 && (
+                    <>
+                      <div className="lab-note-row">
+                        <span className="lab-chip">{quoteAudit.total} quotes checked</span>
+                        <span className="lab-chip lab-chip-ok">
+                          {quoteAudit.verified} verified
+                        </span>
+                        {quoteAudit.unverified > 0 && (
+                          <span className="lab-chip lab-chip-warn">
+                            {quoteAudit.unverified} not found in source
+                          </span>
+                        )}
+                      </div>
+                      {quoteAudit.unverified > 0 && (
+                        <p className="lab-muted lab-small">
+                          Not found:{" "}
+                          {quoteAudit.entries
+                            .filter((entry) => !entry.verified)
+                            .map((entry) => `“${entry.quote}”`)
+                            .join(" · ")}
+                        </p>
+                      )}
+                    </>
                   )}
                 </section>
               )}

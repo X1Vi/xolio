@@ -224,6 +224,18 @@ export interface RunTotals {
   readonly remoteCalls: number;
 }
 
+export interface QuoteAuditEntry {
+  readonly quote: string;
+  readonly verified: boolean;
+}
+
+export interface QuoteAudit {
+  readonly entries: readonly QuoteAuditEntry[];
+  readonly total: number;
+  readonly verified: number;
+  readonly unverified: number;
+}
+
 export interface AgentRunResult {
   readonly question: string;
   readonly answer: string;
@@ -234,6 +246,7 @@ export interface AgentRunResult {
   readonly totals: RunTotals;
   readonly engine: EngineKind;
   readonly memoriesWritten?: readonly MemoryItem[];
+  readonly quoteAudit?: QuoteAudit;
 }
 
 export type BenchVariant = "A" | "B" | "C";

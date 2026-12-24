@@ -1,6 +1,6 @@
 import type { AiConfig } from "../ai/types";
 import { callLlm, type WebSearchSource } from "./llm";
-import { totalsFromSteps } from "./trace";
+import { auditQuotes, totalsFromSteps } from "./trace";
 import type {
   AgentName,
   AgentRunResult,
@@ -8,6 +8,7 @@ import type {
   MemoryInput,
   MemoryItem,
   MemoryScope,
+  QuoteAudit,
   RetrievedPassage,
   SourceRef,
   TraceStep,
@@ -77,6 +78,20 @@ function appendWebSources(text: string, sources: readonly WebSearchSource[]): st
   });
   return `${text.trim()}\n\n**Web sources**\n${sourceLines.join("\n")}`;
 }
+
+function formatQuoteAuditForExaminer(audit: QuoteAudit): string {
+  if (audit.total === 0) return "QUOTE CHECK: no quoted text found in the Tutor answer.";
+  const lines = [
+    `QUOTE CHECK (program compared quoted text with the source evidence): ${audit.verified}/${audit.total} verified.`,
+  ];
+  for (const entry of audit.entries) {
+    lines.push(`- ${entry.verified ? "VERIFIED" : "NOT FOUND IN SOURCE"}: "${entry.quote}"`);
+  }
+  return lines.join("\n");
+}
+
+const EXAMINER_REVIEW_INSTRUCTION =
+  "Review the Tutor's answer against the evidence and the QUOTE CHECK. In the Review, explicitly flag any quote marked NOT FOUND IN SOURCE as unsupported. Note any inaccuracy or missing point in one line, then add one short 'Check yourself' question with its answer.";
 
 const SHARED_RULES =
   "Use only the book passages and shared memory provided below; do not invent facts. Cite supporting passage labels exactly as shown in square brackets, e.g. [Ch. 2 · p. 41] or [Memory · Book memory]. If evidence is missing, say so plainly. Format the response as clean Markdown that is easy to read: lead with the answer or main finding, use short headings and short paragraphs, put lists only where they improve scanning, never wrap the whole response in a code block, and do not repeat whole passages.";
@@ -349,6 +364,10 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
         "Examiner: shared learning",
       );
     }
+    const quoteAudit = auditQuotes(answer, [
+      ...passages.map((passage) => passage.text),
+      ...memories.map((item) => item.text),
+    ]);
     return {
       question,
       answer,
@@ -358,6 +377,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
       totals: totalsFromSteps(steps),
       engine: engine.kind,
       memoriesWritten,
+      quoteAudit,
     };
   }
 
@@ -365,6 +385,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
   let evidence: string;
   let answer: string;
   let exam: string | undefined;
+  let quoteAudit: QuoteAudit;
 
   if (useMemory) {
     // Shared-memory variant: one retrieval feeds the Researcher; the Tutor and
@@ -453,6 +474,10 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
       },
       "Tutor: shared answer",
     );
+    quoteAudit = auditQuotes(answer, [
+      ...allPassages.map((passage) => passage.text),
+      ...tutorMemories.map((item) => item.text),
+    ]);
 
     let examinerMemories = (await recall("examiner", ["book", "session", "user"])).filter(
       (item) => !(item.kind === "answer" && item.agent === "tutor"),
@@ -469,8 +494,9 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
         ? [`BOOK PASSAGES:\n${formatPassages(examinerPassages)}`]
         : []),
       `TUTOR ANSWER TO REVIEW:\n${answer}`,
+      formatQuoteAuditForExaminer(quoteAudit),
       `READER QUESTION:\n${question}`,
-      "Review the Tutor's answer against the evidence. Note any inaccuracy or missing point in one line, then add one short 'Check yourself' question with its answer.",
+      EXAMINER_REVIEW_INSTRUCTION,
     ].join("\n\n");
     exam = await ask(
       "examiner",
@@ -529,14 +555,16 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
       "Tutor: final answer",
       false,
     );
+    quoteAudit = auditQuotes(answer, allPassages.map((passage) => passage.text));
 
     const examinerPassages = await retrieve("examiner", "Examiner");
     const examinerPrompt = [
       `BOOK PASSAGES:\n${formatPassages(examinerPassages)}`,
       ...(options.webSearch === true ? [`WEB RESEARCH BRIEF:\n${evidence}`] : []),
       `TUTOR ANSWER TO REVIEW:\n${answer}`,
+      formatQuoteAuditForExaminer(quoteAudit),
       `READER QUESTION:\n${question}`,
-      "Review the Tutor's answer against the passages. Note any inaccuracy or missing point in one line, then add one short 'Check yourself' question with its answer.",
+      EXAMINER_REVIEW_INSTRUCTION,
     ].join("\n\n");
     exam = await ask(
       "examiner",
@@ -559,6 +587,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
     totals: totalsFromSteps(steps),
     engine: engine.kind,
     memoriesWritten,
+    quoteAudit,
   };
 }
 

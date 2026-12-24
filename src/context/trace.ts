@@ -1,4 +1,11 @@
-import type { RetrievedPassage, RunTotals, SourceRef, TraceStep } from "./types";
+import type {
+  QuoteAudit,
+  QuoteAuditEntry,
+  RetrievedPassage,
+  RunTotals,
+  SourceRef,
+  TraceStep,
+} from "./types";
 
 export function totalsFromSteps(steps: readonly TraceStep[]): RunTotals {
   let inputTokens = 0;
@@ -162,5 +169,82 @@ export function auditCitations(
     citedRefs: allRefs.filter((ref) => citedKeys.has(`${ref.label}|${ref.sourceId}`)),
     uncitedRefs: refs.filter((ref) => !citedKeys.has(`${ref.label}|${ref.sourceId}`)),
     unknown,
+  };
+}
+
+function normalizeQuoteText(value: string): string {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function stripCodeForQuotes(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
+}
+
+/** Extract quoted spans from an answer, ignoring fenced/inline code. */
+export function extractQuotedSpans(text: string): string[] {
+  const cleaned = stripCodeForQuotes(text);
+  const spans: string[] = [];
+  const seen = new Set<string>();
+  const patterns = [/"([^"]{8,500}?)"/g, /“([^”]{8,500}?)”/g];
+  for (const pattern of patterns) {
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(cleaned)) !== null) {
+      const raw = (match[1] ?? "").replace(/\s+/g, " ").trim();
+      const normalized = normalizeQuoteText(raw);
+      // Very short quotes match too many passages to be meaningful evidence.
+      if (normalized.length < 8 || seen.has(normalized)) continue;
+      seen.add(normalized);
+      spans.push(raw);
+    }
+  }
+  return spans;
+}
+
+function quoteSegments(quote: string): string[] {
+  return quote
+    .split(/\.{3,}|…/)
+    .map((segment) => normalizeQuoteText(segment))
+    .filter((segment) => segment.length >= 4);
+}
+
+function sourceContainsSegments(source: string, segments: readonly string[]): boolean {
+  const padded = ` ${source} `;
+  let from = 0;
+  for (const segment of segments) {
+    const needle = ` ${segment} `;
+    const index = padded.indexOf(needle, from);
+    if (index < 0) return false;
+    from = index + needle.length - 1;
+  }
+  return true;
+}
+
+/**
+ * Check quoted spans in an answer against source text (retrieved passages).
+ * Formatting, punctuation, case, and ellipsis segments are tolerated; changed
+ * or invented words are not.
+ */
+export function auditQuotes(answer: string, sourceTexts: readonly string[]): QuoteAudit {
+  const normalizedSources = sourceTexts
+    .map((text) => normalizeQuoteText(text))
+    .filter((text) => text !== "");
+  const entries: QuoteAuditEntry[] = [];
+  for (const quote of extractQuotedSpans(answer)) {
+    const segments = quoteSegments(quote);
+    const verified =
+      segments.length > 0 &&
+      normalizedSources.some((source) => sourceContainsSegments(source, segments));
+    entries.push({ quote, verified });
+  }
+  const verified = entries.filter((entry) => entry.verified).length;
+  return {
+    entries,
+    total: entries.length,
+    verified,
+    unverified: entries.length - verified,
   };
 }
