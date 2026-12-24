@@ -1,0 +1,90 @@
+import type { AgentMode } from "../context/agents";
+import type { EngineKind } from "../context/types";
+
+export type LabTabId = "sources" | "ask" | "settings";
+
+export interface LabUiState {
+  readonly lastChatId: string | null;
+  readonly mode: AgentMode;
+  readonly engineOverride: EngineKind | null;
+  readonly useMemory: boolean;
+  readonly sessionId: string;
+  readonly lastTab: LabTabId;
+  /** Selected concept clusters for the next/current question. */
+  readonly clusterIds: readonly string[];
+  /** Whether new questions should use the provider's online search tool. */
+  readonly webSearch: boolean;
+}
+
+const STORAGE_KEY = "xolio-lab-ui";
+const LEGACY_SESSION_KEY = "xolio-lab-session";
+
+function isAgentMode(value: unknown): value is AgentMode {
+  return value === "team" || value === "tutor" || value === "researcher" || value === "examiner";
+}
+
+function isEngineKind(value: unknown): value is EngineKind {
+  return value === "native" || value === "meko";
+}
+
+function isLabTab(value: unknown): value is LabTabId {
+  return value === "sources" || value === "ask" || value === "settings";
+}
+
+function readStored(): Record<string, unknown> {
+  try {
+    if (typeof window === "undefined") return {};
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function createSessionId(): string {
+  return `lab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function loadLabUiState(): LabUiState {
+  const raw = readStored();
+  let sessionId = typeof raw["sessionId"] === "string" ? raw["sessionId"].trim() : "";
+  if (sessionId === "") {
+    try {
+      if (typeof window !== "undefined") {
+        sessionId = window.sessionStorage.getItem(LEGACY_SESSION_KEY)?.trim() ?? "";
+      }
+    } catch {
+      sessionId = "";
+    }
+  }
+  if (sessionId === "") sessionId = createSessionId();
+  return {
+    lastChatId:
+      typeof raw["lastChatId"] === "string" && raw["lastChatId"] !== ""
+        ? raw["lastChatId"]
+        : null,
+    mode: isAgentMode(raw["mode"]) ? raw["mode"] : "team",
+    engineOverride: isEngineKind(raw["engineOverride"]) ? raw["engineOverride"] : null,
+    useMemory: raw["useMemory"] !== false,
+    sessionId,
+    lastTab: isLabTab(raw["lastTab"]) ? raw["lastTab"] : "sources",
+    clusterIds: Array.isArray(raw["clusterIds"])
+      ? raw["clusterIds"].filter((id): id is string => typeof id === "string")
+      : [],
+    webSearch: raw["webSearch"] === true,
+  };
+}
+
+export function saveLabUiState(patch: Partial<LabUiState>): LabUiState {
+  const next = { ...loadLabUiState(), ...patch };
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // The current page session still keeps the new values in memory.
+  }
+  return next;
+}

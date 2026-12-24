@@ -285,6 +285,9 @@ export function Library(props: LibraryProps) {
           <button type="button" className="icon-button" onClick={onShowFreeBooks}>
             <UiIcon name="library" /> Free books
           </button>
+          <a href="/lab" className="icon-button" title="Open Xolio 2.0 Lab">
+            <UiIcon name="sparkles" /><span className="control-label">Lab</span>
+          </a>
           <button type="button" className="primary-button" onClick={addBook}>
             <UiIcon name="plus" /> Add book
           </button>

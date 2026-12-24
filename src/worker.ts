@@ -1,4 +1,5 @@
 import freeBooksJson from './data/free-books.json'
+import { handleMekoProxy } from './context/server/mekoProxy'
 
 interface AssetsBinding {
   fetch(request: Request): Promise<Response>
@@ -59,6 +60,9 @@ async function downloadFreeBook(request: Request): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
+    if (url.pathname.startsWith('/api/context/meko/')) {
+      return (await handleMekoProxy(request, url)) ?? jsonError('Not found', 404)
+    }
     if (url.pathname === '/api/free-books/download') {
       try {
         return await downloadFreeBook(request)

@@ -239,6 +239,9 @@ export function ReaderShell(props: ReaderShellProps) {
               <UiIcon name="tune" /><span className="action-label">Display</span>
             </button>
           )}
+          <a href="/lab" className="icon-button" title="Open Xolio 2.0 Lab">
+            <UiIcon name="sparkles" /><span className="action-label">Lab</span>
+          </a>
           <button type="button" className="icon-button" onClick={onToggleTheme}>
             <UiIcon name={theme === 'dark' ? 'sun' : 'moon'} /><span className="action-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>

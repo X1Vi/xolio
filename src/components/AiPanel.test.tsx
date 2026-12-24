@@ -136,7 +136,7 @@ describe('AiPanel', () => {
   it('warns about browser CORS when DeepSeek is selected', () => {
     render(<AiPanel selection={selection} onClose={() => undefined} />);
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'deepseek' } });
-    expect(screen.getByText(/does not send CORS headers/)).toBeInTheDocument();
+    expect(screen.getByText(/may allow direct browser requests/)).toBeInTheDocument();
   });
 
   it('flags a missing API key when a prompt variant is clicked', () => {

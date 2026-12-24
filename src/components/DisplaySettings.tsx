@@ -96,6 +96,13 @@ export function DisplaySettings({ settings, theme, onChange, onReset }: DisplayS
       <button type="button" className="icon-button display-reset" onClick={onReset}>
         Reset
       </button>
+      <a
+        href="/lab"
+        className="icon-button"
+        style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+      >
+        Xolio 2.0 Lab
+      </a>
     </div>
   );
 }

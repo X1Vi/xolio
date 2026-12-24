@@ -1,0 +1,166 @@
+import type { RetrievedPassage, RunTotals, SourceRef, TraceStep } from "./types";
+
+export function totalsFromSteps(steps: readonly TraceStep[]): RunTotals {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let latencyMs = 0;
+  let remoteCalls = 0;
+  let costSum = 0;
+  let anyCost = false;
+  for (const step of steps) {
+    inputTokens += step.inputTokens;
+    outputTokens += step.outputTokens;
+    cacheReadTokens += step.cacheReadTokens ?? 0;
+    latencyMs += step.latencyMs;
+    remoteCalls += step.remoteCalls;
+    if (step.costUsd !== undefined && step.costUsd !== null) {
+      costSum += step.costUsd;
+      anyCost = true;
+    }
+  }
+  return {
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    costUsd: anyCost ? Math.round(costSum * 1_000_000) / 1_000_000 : null,
+    latencyMs,
+    remoteCalls,
+  };
+}
+
+export function sumTotals(list: readonly RunTotals[]): RunTotals {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let latencyMs = 0;
+  let remoteCalls = 0;
+  let costSum = 0;
+  let anyCost = false;
+  for (const totals of list) {
+    inputTokens += totals.inputTokens;
+    outputTokens += totals.outputTokens;
+    cacheReadTokens += totals.cacheReadTokens;
+    latencyMs += totals.latencyMs;
+    remoteCalls += totals.remoteCalls;
+    if (totals.costUsd !== null) {
+      costSum += totals.costUsd;
+      anyCost = true;
+    }
+  }
+  return {
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    costUsd: anyCost ? Math.round(costSum * 1_000_000) / 1_000_000 : null,
+    latencyMs,
+    remoteCalls,
+  };
+}
+
+export function formatTokens(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(2)}M`;
+  if (count >= 10_000) return `${(count / 1_000).toFixed(1)}k`;
+  return count.toLocaleString();
+}
+
+export function formatUsd(value: number | null): string {
+  if (value === null) return "n/a";
+  if (value === 0) return "$0";
+  if (value < 0.01) return `$${value.toFixed(5)}`;
+  return `$${value.toFixed(4)}`;
+}
+
+export interface CitationAudit {
+  /** Citation strings found in the answer. */
+  readonly citations: readonly string[];
+  /** Refs from answer-influencing steps that the answer cites. */
+  readonly citedRefs: readonly SourceRef[];
+  /** Refs from answer-influencing steps never mentioned in the answer. */
+  readonly uncitedRefs: readonly SourceRef[];
+  /** Citations that matched no recorded source label. */
+  readonly unknown: readonly string[];
+}
+
+function normalizeCitation(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[·•–—]/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Cross-check bracketed citations in a final answer against the references of
+ * steps marked as influencing that answer. Supports label citations like
+ * `[Ch. 2 · p. 41]`, chapter-only citations like `[Ch. 2]`, and numeric style
+ * `[1]` mapped to the given passages.
+ */
+export function auditCitations(
+  answer: string,
+  steps: readonly TraceStep[],
+  passages: readonly RetrievedPassage[] = [],
+): CitationAudit {
+  const raw: string[] = [];
+  const pattern = /\[([^\]\n]{1,80})\](?!\()/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(answer)) !== null) {
+    const token = (match[1] ?? "").trim();
+    if (token === "" || token.startsWith("XREF")) continue;
+    raw.push(token);
+  }
+  const citations = [...new Set(raw)];
+  const answerRefs = new Map<string, SourceRef>();
+  for (const step of steps) {
+    if (step.usedInAnswer !== true) continue;
+    for (const ref of step.refs) answerRefs.set(`${ref.label}|${ref.sourceId}`, ref);
+  }
+  if (answerRefs.size === 0) {
+    for (const step of steps) {
+      for (const ref of step.refs) answerRefs.set(`${ref.label}|${ref.sourceId}`, ref);
+    }
+  }
+  const refs = [...answerRefs.values()];
+  const citedKeys = new Set<string>();
+  const unknown: string[] = [];
+  for (const citation of citations) {
+    if (/^\d+$/.test(citation)) {
+      const index = Number(citation) - 1;
+      const passage = passages[index];
+      if (passage === undefined) {
+        unknown.push(citation);
+        continue;
+      }
+      const key = `${passage.ref.label}|${passage.ref.sourceId}`;
+      citedKeys.add(key);
+      answerRefs.set(key, passage.ref);
+      continue;
+    }
+    const norm = normalizeCitation(citation);
+    if (norm === "") continue;
+    const chapterOnly = /^ch(?:apter)? (\d+)$/.exec(norm);
+    let matched = false;
+    for (const ref of refs) {
+      const label = normalizeCitation(ref.label);
+      const chapterLabel = normalizeCitation(`Ch. ${ref.chapter}`);
+      const matchesLabel =
+        label.includes(norm) ||
+        norm.includes(label) ||
+        chapterLabel.includes(norm) ||
+        (chapterOnly !== null && chapterOnly[1] === String(ref.chapter)) ||
+        (ref.section !== undefined && normalizeCitation(ref.section).includes(norm));
+      if (matchesLabel) {
+        citedKeys.add(`${ref.label}|${ref.sourceId}`);
+        matched = true;
+      }
+    }
+    if (!matched) unknown.push(citation);
+  }
+  const allRefs = [...answerRefs.values()];
+  return {
+    citations,
+    citedRefs: allRefs.filter((ref) => citedKeys.has(`${ref.label}|${ref.sourceId}`)),
+    uncitedRefs: refs.filter((ref) => !citedKeys.has(`${ref.label}|${ref.sourceId}`)),
+    unknown,
+  };
+}

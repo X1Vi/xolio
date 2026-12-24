@@ -1,0 +1,1199 @@
+import {
+  AlertTriangle,
+  BookOpen,
+  Brain,
+  Copy,
+  FileText,
+  Info,
+  Loader2,
+  MessageSquare,
+  Search,
+  Sparkles,
+  Square,
+  X,
+} from "./icons";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { runAgents, type AgentMode } from "../context/agents";
+import { XOLIO_LAB_FILE, type ChatRecord, writeDesktopFile } from "../context/desktopStore";
+import { addContextDoc, createEngine } from "../context/service";
+import { auditCitations, formatTokens, formatUsd } from "../context/trace";
+import type { EngineKind, RetrievedPassage, TraceStep } from "../context/types";
+import { errorMessage } from "../context/util";
+import { supportsWebSearch } from "../ai/providers";
+import { validateConfig } from "../ai/settings";
+import { MarkdownText } from "../components/MarkdownText";
+import { downloadText, formatDate, formatMs, isAbortError } from "./format";
+import { createSessionId, loadLabUiState, saveLabUiState } from "./labUiState";
+import { chatToMarkdown, markdownFilename } from "./markdownExport";
+import type { LabPanelProps } from "./panelTypes";
+import { generateFollowUpQuestions } from "./recommendations";
+
+const MODE_LABELS: Readonly<Record<AgentMode, string>> = {
+  team: "3-agent team",
+  tutor: "Tutor only",
+  researcher: "Researcher only",
+  examiner: "Examiner only",
+};
+
+const MODE_OPTIONS: readonly { readonly value: AgentMode; readonly label: string }[] = [
+  { value: "team", label: "Researcher → Tutor → Examiner" },
+  { value: "tutor", label: "Tutor only · explanation" },
+  { value: "researcher", label: "Researcher only · evidence brief" },
+  { value: "examiner", label: "Examiner only · review & quiz" },
+];
+
+const STARTER_QUESTIONS: readonly string[] = [
+  "Summarize the key ideas in my indexed sources.",
+  "How do the main ideas in my sources connect?",
+  "What follow-up questions should I explore next?",
+];
+
+function refsLabel(refs: readonly { readonly label: string }[]): string {
+  return refs.length === 0 ? "—" : refs.map((ref) => ref.label).join(", ");
+}
+
+export function AskPanel(props: LabPanelProps) {
+  const {
+    aiForRequests,
+    contextConfig,
+    summaries,
+    clusters,
+    notify,
+    goTab,
+    chats,
+    lastChatId,
+    setLastChatId,
+    desktop,
+    connectDesktopFolder,
+    appendChat,
+    updateChat,
+    refreshSources,
+    onReadDoc,
+  } = props;
+  const [initialUi] = useState(loadLabUiState);
+  const [question, setQuestion] = useState("");
+  const [mode, setMode] = useState<AgentMode>(initialUi.mode);
+  const [engineOverride, setEngineOverride] = useState<EngineKind | null>(
+    initialUi.engineOverride,
+  );
+  const engineKind = engineOverride ?? contextConfig.engine;
+  const [useMemory, setUseMemory] = useState(initialUi.useMemory);
+  const [sessionId, setSessionId] = useState(initialUi.sessionId);
+  const [selectedClusterIds, setSelectedClusterIds] = useState<readonly string[]>(
+    initialUi.clusterIds,
+  );
+  const [webSearch, setWebSearch] = useState(initialUi.webSearch);
+  const [running, setRunning] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [generatingRecommendations, setGeneratingRecommendations] = useState(false);
+  const [savingMarkdown, setSavingMarkdown] = useState(false);
+  const [liveLog, setLiveLog] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [chatSearch, setChatSearch] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const questionInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const activeChat: ChatRecord | null =
+    lastChatId === null ? null : (chats.find((chat) => chat.id === lastChatId) ?? null);
+  const sortedChats = [...chats].sort((a, b) => b.createdAt - a.createdAt);
+  const normalizedChatSearch = chatSearch.trim().toLowerCase();
+  const filteredChats =
+    normalizedChatSearch === ""
+      ? sortedChats
+      : sortedChats.filter((chat) => {
+          const clusterNames = (chat.clusterIds ?? [])
+            .map((id) => clusters.find((cluster) => cluster.id === id)?.name ?? "")
+            .join(" ");
+          return `${chat.question} ${chat.answer} ${chat.mode} ${clusterNames}`
+            .toLowerCase()
+            .includes(normalizedChatSearch);
+        });
+  const configIssue = validateConfig(aiForRequests);
+  const configReady = configIssue === null;
+  const startersDisabled = running || !configReady;
+  const activeSourceCount = summaries.length;
+  const webSearchAvailable = supportsWebSearch(aiForRequests);
+  const selectedClusters = clusters.filter((cluster) => selectedClusterIds.includes(cluster.id));
+  const selectedClusterSourceIds = [
+    ...new Set(selectedClusters.flatMap((cluster) => cluster.sourceIds)),
+  ];
+  const mekoMissing =
+    contextConfig.mekoApiKey.trim() === "" || contextConfig.mekoDatapackId.trim() === "";
+
+  useEffect(() => {
+    saveLabUiState({ mode, engineOverride, useMemory, sessionId, webSearch });
+  }, [mode, engineOverride, useMemory, sessionId, webSearch]);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    if (viewport !== null) {
+      viewport.scrollTop = viewport.scrollHeight;
+    }
+  }, [lastChatId, pendingQuestion, running, activeChat?.recommendations]);
+
+  useEffect(() => {
+    if (!auditOpen) return;
+    const handleKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setAuditOpen(false);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [auditOpen]);
+
+  const handleNewChat = useCallback((): void => {
+    if (running) return;
+    setLastChatId(null);
+    setQuestion("");
+    setError(null);
+    setPendingQuestion(null);
+    setAuditOpen(false);
+  }, [running, setLastChatId]);
+
+  const toggleCluster = useCallback((clusterId: string): void => {
+    setSelectedClusterIds((previous) => {
+      const next = previous.includes(clusterId)
+        ? previous.filter((id) => id !== clusterId)
+        : [...previous, clusterId];
+      saveLabUiState({ clusterIds: next });
+      return next;
+    });
+  }, []);
+
+  const openSavedChat = useCallback((chat: ChatRecord): void => {
+    setLastChatId(chat.id);
+    setError(null);
+    setAuditOpen(false);
+      const ids = chat.clusterIds ?? [];
+      setSelectedClusterIds(ids);
+      setWebSearch(chat.webSearch ?? false);
+      saveLabUiState({ clusterIds: ids, webSearch: chat.webSearch ?? false });
+  }, [setLastChatId]);
+
+  const handleRun = useCallback(
+    async (questionOverride?: string): Promise<void> => {
+      const asked = (questionOverride ?? question).trim();
+      if (asked === "") {
+        notify("Type a question first.", "error");
+        return;
+      }
+      if (running) return;
+      if (configIssue !== null) {
+        notify(configIssue, "error");
+        return;
+      }
+      setQuestion("");
+      setPendingQuestion(asked);
+      setError(null);
+      setLastChatId(null);
+      setAuditOpen(false);
+      setRunning(true);
+      setLiveLog([]);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        const engine = createEngine({ ...contextConfig, engine: engineKind });
+        const runSessionId = sessionId.trim() === "" ? "lab-session" : sessionId.trim();
+        const runClusters = clusters.filter((cluster) =>
+          selectedClusterIds.includes(cluster.id),
+        );
+        const clusterSourceIds = [
+          ...new Set(runClusters.flatMap((cluster) => cluster.sourceIds)),
+        ];
+        const conceptPrompts = runClusters.map((cluster) =>
+          cluster.description.trim() === ""
+            ? cluster.name
+            : `${cluster.name}: ${cluster.description.trim()}`,
+        );
+        const outcome = await runAgents({
+          question: asked,
+          mode,
+          engine,
+          aiConfig: aiForRequests,
+          sessionId: runSessionId,
+          ...(runClusters.length > 0 ? { sourceIds: clusterSourceIds } : {}),
+          ...(conceptPrompts.length > 0 ? { conceptPrompts } : {}),
+          ...(webSearch && webSearchAvailable ? { webSearch: true } : {}),
+          useMemory,
+          onProgress: (message) => {
+            setLiveLog((previous) => [...previous.slice(-40), message]);
+          },
+          signal: controller.signal,
+        });
+        const chat: ChatRecord = {
+          ...outcome,
+          id: `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: Date.now(),
+          sessionId: runSessionId,
+          mode,
+          useMemory,
+          sourceIds: summaries.map((summary) => summary.sourceId),
+          clusterIds: runClusters.map((cluster) => cluster.id),
+          webSearch: webSearch && webSearchAvailable,
+        };
+        appendChat(chat);
+        setLastChatId(chat.id);
+        setPendingQuestion(null);
+        notify(
+          desktop.connected
+            ? "Answer saved to this chat and the Desktop file."
+            : "Answer ready. Connect a Desktop folder to keep chats across reloads.",
+          "success",
+        );
+      } catch (cause) {
+        if (isAbortError(cause)) {
+          setError("Request cancelled.");
+        } else {
+          const message = errorMessage(cause, "The AI request failed.");
+          setError(message);
+          notify(message, "error");
+        }
+      } finally {
+        setPendingQuestion(null);
+        setRunning(false);
+        abortRef.current = null;
+      }
+    },
+    [
+      aiForRequests,
+      appendChat,
+      clusters,
+      configIssue,
+      contextConfig,
+      desktop.connected,
+      engineKind,
+      mode,
+      notify,
+      question,
+      running,
+      selectedClusterIds,
+      sessionId,
+      setLastChatId,
+      summaries,
+      webSearch,
+      webSearchAvailable,
+      useMemory,
+    ],
+  );
+
+  const makeRecommendations = useCallback(async (): Promise<void> => {
+    if (activeChat === null) {
+      notify("Ask a question or open a saved chat first.", "info");
+      return;
+    }
+    if (generatingRecommendations) return;
+    if (configIssue !== null) {
+      notify(configIssue, "error");
+      return;
+    }
+    setGeneratingRecommendations(true);
+    setError(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const result = await generateFollowUpQuestions(aiForRequests, activeChat, controller.signal);
+      const updated: ChatRecord = {
+        ...activeChat,
+        recommendations: result.questions,
+        recommendationUsage: {
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+          costUsd: result.costUsd,
+          latencyMs: result.latencyMs,
+          model: result.model,
+        },
+      };
+      updateChat(updated);
+      notify("Suggestions ready — click any question to ask it.", "success");
+    } catch (cause) {
+      if (isAbortError(cause)) {
+        setError("Suggestion generation cancelled.");
+      } else {
+        const message = errorMessage(cause, "Could not generate follow-up questions.");
+        setError(message);
+        notify(message, "error");
+      }
+    } finally {
+      setGeneratingRecommendations(false);
+      abortRef.current = null;
+    }
+  }, [
+    activeChat,
+    aiForRequests,
+    configIssue,
+    generatingRecommendations,
+    notify,
+    updateChat,
+  ]);
+
+  const saveMarkdown = useCallback(async (): Promise<void> => {
+    if (activeChat === null) return;
+    const filename = markdownFilename(activeChat);
+    const markdown = chatToMarkdown(activeChat);
+    setSavingMarkdown(true);
+    try {
+      await addContextDoc(filename, markdown);
+      await refreshSources();
+      let written = false;
+      if (desktop.connected) {
+        written = await writeDesktopFile(filename, markdown);
+      }
+      if (!written) downloadText(filename, markdown, "text/markdown;charset=utf-8");
+      notify(
+        `Created “${filename}” as an indexed source${written ? " in your Desktop folder" : " and downloaded it"}.`,
+        "success",
+      );
+    } catch (cause) {
+      notify(errorMessage(cause, "Could not create the Markdown document."), "error");
+    } finally {
+      setSavingMarkdown(false);
+    }
+  }, [activeChat, desktop.connected, notify, refreshSources]);
+
+  const copyAnswer = useCallback((): void => {
+    if (activeChat === null) return;
+    void navigator.clipboard
+      .writeText(activeChat.answer)
+      .then(() => {
+        notify("Answer copied to clipboard.", "success");
+      })
+      .catch(() => {
+        notify("Could not copy to clipboard.", "error");
+      });
+  }, [activeChat, notify]);
+
+  const audit =
+    activeChat !== null
+      ? auditCitations(activeChat.answer, activeChat.steps, activeChat.passages)
+      : null;
+  const evidenceVisible =
+    activeChat !== null &&
+    activeChat.evidence !== "" &&
+    activeChat.evidence.trim() !== activeChat.answer.trim();
+  const examVisible =
+    activeChat?.exam !== undefined && activeChat.exam.trim() !== "";
+
+  return (
+    <div className="lab-panel lab-chat-panel">
+      <section className="lab-card lab-chat-shell">
+        <aside className="lab-chat-sidebar" aria-label="Chat history">
+          <div className="lab-chat-sidebar-head">
+            <div className="lab-chat-sidebar-title">
+              <MessageSquare size={16} /> Chats
+            </div>
+            <button
+              type="button"
+              className="lab-btn lab-btn-primary lab-chat-new-btn"
+              disabled={running}
+              onClick={handleNewChat}
+            >
+              <MessageSquare size={14} /> New chat
+            </button>
+          </div>
+          <div className="lab-chat-search-wrap">
+            <label className="lab-chat-search">
+              <Search size={14} />
+              <input
+                type="search"
+                value={chatSearch}
+                placeholder="Search chats"
+                aria-label="Search chats"
+                onChange={(event) => {
+                  setChatSearch(event.target.value);
+                }}
+              />
+              {chatSearch !== "" && (
+                <button
+                  type="button"
+                  aria-label="Clear chat search"
+                  onClick={() => {
+                    setChatSearch("");
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </label>
+            {normalizedChatSearch !== "" && (
+              <span className="lab-chat-search-count">
+                {filteredChats.length} of {chats.length}
+              </span>
+            )}
+          </div>
+          <nav className="lab-chat-history" aria-label="Saved chats">
+            {chats.length === 0 ? (
+              <p className="lab-chat-history-empty">
+                No chats yet. Ask a question about your sources to start one.
+              </p>
+            ) : filteredChats.length === 0 ? (
+              <p className="lab-chat-history-empty">
+                No chats match “{chatSearch.trim()}”.
+              </p>
+            ) : (
+              filteredChats.map((chat) => (
+                <button
+                  key={chat.id}
+                  type="button"
+                  className={`lab-chat-history-item ${lastChatId === chat.id ? "is-active" : ""}`}
+                  title={chat.question}
+                  disabled={running}
+                  onClick={() => {
+                    openSavedChat(chat);
+                  }}
+                >
+                  <span className="lab-chat-history-title">{chat.question}</span>
+                  <span className="lab-chat-history-meta">
+                    {formatDate(chat.createdAt)} · {chat.engine === "native" ? "Native" : "Meko"}
+                  </span>
+                </button>
+              ))
+            )}
+          </nav>
+          <div className="lab-chat-sidebar-foot">
+            {desktop.connected ? (
+              <span className="lab-chat-save-status">
+                Saved to {desktop.folderName}/{XOLIO_LAB_FILE}
+              </span>
+            ) : desktop.supported ? (
+              <button
+                type="button"
+                className="lab-link-btn"
+                onClick={() => {
+                  void connectDesktopFolder();
+                }}
+              >
+                Connect Desktop folder to save chats
+              </button>
+            ) : (
+              <span className="lab-muted lab-small">
+                Desktop file needs Chrome or Edge on localhost.
+              </span>
+            )}
+            <span className="lab-muted lab-small lab-chat-sidebar-count">
+              {activeSourceCount} active source{activeSourceCount === 1 ? "" : "s"}
+            </span>
+          </div>
+        </aside>
+
+        <div className="lab-chat-main">
+          <header className="lab-chat-header">
+            <div className="lab-chat-heading">
+              <h2>{activeChat !== null ? activeChat.question : "New chat"}</h2>
+              <div className="lab-chat-meta">
+                <span className="lab-chip">
+                  {engineKind === "native" ? "Native context" : "Meko context"}
+                </span>
+                <span className="lab-chip">{MODE_LABELS[mode]}</span>
+                <span className="lab-muted lab-small">
+                  {activeSourceCount} active source{activeSourceCount === 1 ? "" : "s"}
+                </span>
+                {activeChat?.webSearch === true && (
+                  <span className="lab-chip lab-chip-web-search">
+                    <Search size={12} /> Web search
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="lab-chat-header-actions">
+              {activeChat !== null && (
+                <>
+                  <button
+                    type="button"
+                    className="lab-btn lab-btn-small"
+                    disabled={running || generatingRecommendations || configIssue !== null}
+                    onClick={() => {
+                      void makeRecommendations();
+                    }}
+                  >
+                    {generatingRecommendations ? (
+                      <Loader2 size={14} className="lab-spin" />
+                    ) : (
+                      <Sparkles size={14} />
+                    )}
+                    Suggest
+                  </button>
+                  <button
+                    type="button"
+                    className="lab-btn lab-btn-small"
+                    onClick={() => { setAuditOpen(true); }}
+                  >
+                    <Info size={14} /> Context &amp; audit
+                  </button>
+                </>
+              )}
+            </div>
+          </header>
+
+          <div className="lab-chat-scroll" ref={scrollRef}>
+            {configIssue !== null && (
+              <div className="lab-alert lab-alert-warn">
+                <AlertTriangle size={15} /> {configIssue}{" "}
+                <button
+                  type="button"
+                  className="lab-link-btn"
+                  onClick={() => { goTab("settings"); }}
+                >
+                  Open Settings
+                </button>
+              </div>
+            )}
+            {engineKind === "meko" && mekoMissing && (
+              <div className="lab-alert lab-alert-warn">
+                <AlertTriangle size={15} /> Meko needs an API key and a datapack.{" "}
+                <button
+                  type="button"
+                  className="lab-link-btn"
+                  onClick={() => { goTab("settings"); }}
+                >
+                  Connect in Settings
+                </button>
+              </div>
+            )}
+            {activeSourceCount === 0 && (
+              <div className="lab-alert lab-alert-info">
+                <Info size={15} /> No sources are indexed yet.{" "}
+                <button
+                  type="button"
+                  className="lab-link-btn"
+                  onClick={() => { goTab("sources"); }}
+                >
+                  Add sources
+                </button>{" "}
+                to give the agents something to read.
+              </div>
+            )}
+
+            {activeChat === null && pendingQuestion === null && !running && (
+              <div className="lab-chat-welcome">
+                <div className="lab-chat-welcome-mark">
+                  <Sparkles size={22} />
+                </div>
+                <h2>Ask your sources</h2>
+                <p className="lab-muted">
+                  The agents answer from your active books and Markdown sources. Chats are kept in
+                  the sidebar and saved with your Desktop file.
+                </p>
+                <div className="lab-chat-starters">
+                  {STARTER_QUESTIONS.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      className="lab-starter-btn"
+                      disabled={startersDisabled}
+                      onClick={() => {
+                        void handleRun(starter);
+                      }}
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(activeChat !== null || pendingQuestion !== null) && (
+              <article className="lab-chat-row lab-chat-row-user">
+                <div className="lab-chat-bubble lab-chat-bubble-user">
+                  <span className="lab-chat-speaker">You</span>
+                  <p>{activeChat?.question ?? pendingQuestion}</p>
+                </div>
+              </article>
+            )}
+
+            {running && (
+              <article className="lab-chat-row lab-chat-row-assistant">
+                <div className="lab-chat-avatar">
+                  <Sparkles size={16} />
+                </div>
+                <div className="lab-chat-bubble lab-chat-bubble-assistant">
+                  <div className="lab-chat-bubble-head">
+                    <div className="lab-chat-working">
+                      <strong>Agents are working</strong>
+                      <Loader2 size={15} className="lab-spin" />
+                    </div>
+                    <button
+                      type="button"
+                      className="lab-btn lab-btn-danger lab-btn-small"
+                      onClick={() => abortRef.current?.abort()}
+                    >
+                      <Square size={13} /> Stop
+                    </button>
+                  </div>
+                  <p className="lab-muted lab-small">
+                    Searching your sources and drafting an answer…
+                  </p>
+                  {liveLog.length > 0 && (
+                    <details className="lab-chat-progress">
+                      <summary>Progress</summary>
+                      <pre className="lab-pre lab-pre-small">{liveLog.join("\n")}</pre>
+                    </details>
+                  )}
+                </div>
+              </article>
+            )}
+
+            {activeChat !== null && (
+              <article className="lab-chat-row lab-chat-row-assistant">
+                <div className="lab-chat-avatar">
+                  <Sparkles size={16} />
+                </div>
+                <div className="lab-chat-bubble lab-chat-bubble-assistant">
+                  <div className="lab-chat-bubble-head">
+                    <div>
+                      <strong>Tutor answer</strong>{" "}
+                      <span className="lab-muted lab-small">
+                        {activeChat.engine === "native" ? "Native" : "Meko"} ·{" "}
+                        {formatDate(activeChat.createdAt)}
+                      </span>
+                    </div>
+                    <div className="lab-chat-actions">
+                      <button
+                        type="button"
+                        className="lab-btn lab-btn-small"
+                        onClick={copyAnswer}
+                      >
+                        <Copy size={13} /> Copy
+                      </button>
+                      <button
+                        type="button"
+                        className="lab-btn lab-btn-small"
+                        onClick={() => {
+                          onReadDoc({
+                            id: `answer:${activeChat.id}`,
+                            name: markdownFilename(activeChat),
+                            text: chatToMarkdown(activeChat),
+                            addedAt: activeChat.createdAt,
+                          });
+                        }}
+                      >
+                        <BookOpen size={13} /> Read full view
+                      </button>
+                      <button
+                        type="button"
+                        className="lab-btn lab-btn-small"
+                        disabled={savingMarkdown}
+                        onClick={() => {
+                          void saveMarkdown();
+                        }}
+                      >
+                        {savingMarkdown ? (
+                          <Loader2 size={13} className="lab-spin" />
+                        ) : (
+                          <FileText size={13} />
+                        )}
+                        {savingMarkdown ? "Creating…" : "Create .md"}
+                      </button>
+                    </div>
+                  </div>
+                  <MarkdownText
+                    text={activeChat.answer !== "" ? activeChat.answer : "(no answer text)"}
+                    className="lab-chat-markdown ai-answer lab-markdown"
+                  />
+                  {(examVisible || evidenceVisible) && (
+                    <details className="lab-chat-details">
+                      <summary>Review &amp; evidence</summary>
+                      {examVisible && (
+                        <>
+                          <h4>Examiner review</h4>
+                          <MarkdownText text={activeChat.exam ?? ""} className="lab-markdown" />
+                        </>
+                      )}
+                      {evidenceVisible && (
+                        <>
+                          <h4>Researcher evidence</h4>
+                          <MarkdownText text={activeChat.evidence} className="lab-markdown" />
+                        </>
+                      )}
+                    </details>
+                  )}
+                </div>
+              </article>
+            )}
+
+            {activeChat !== null &&
+              (generatingRecommendations ||
+                (activeChat.recommendations !== undefined &&
+                  activeChat.recommendations.length > 0)) && (
+                <section className="lab-chat-suggestions" aria-label="Suggested questions">
+                  <div className="lab-chat-suggestions-head">
+                    <div>
+                      <Sparkles size={15} />{" "}
+                      <strong>
+                        {generatingRecommendations
+                          ? "Generating suggestions…"
+                          : "Suggested next questions"}
+                      </strong>
+                    </div>
+                    {!generatingRecommendations &&
+                      activeChat.recommendations !== undefined &&
+                      activeChat.recommendations.length > 0 && (
+                        <button
+                          type="button"
+                          className="lab-link-btn"
+                          disabled={configIssue !== null}
+                          onClick={() => {
+                            void makeRecommendations();
+                          }}
+                        >
+                          Regenerate
+                        </button>
+                      )}
+                  </div>
+                  {generatingRecommendations && (
+                    <p className="lab-muted lab-small">
+                      Asking the model for useful follow-ups from this answer and its context…
+                    </p>
+                  )}
+                  {!generatingRecommendations &&
+                    activeChat.recommendations !== undefined &&
+                    activeChat.recommendations.length > 0 && (
+                      <div className="lab-chat-suggestion-list">
+                        {activeChat.recommendations.map((followUp, index) => (
+                          <button
+                            key={`${activeChat.id}:${index}`}
+                            type="button"
+                            className="lab-chat-suggestion"
+                            disabled={running}
+                            onClick={() => {
+                              void handleRun(followUp);
+                            }}
+                          >
+                            <span className="lab-chat-suggestion-num">{index + 1}</span>
+                            <span>{followUp}</span>
+                            <span className="lab-chat-suggestion-cta">Ask</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  {activeChat.recommendationUsage !== undefined && (
+                    <p className="lab-muted lab-small">
+                      Generated with {activeChat.recommendationUsage.model} ·{" "}
+                      {formatTokens(activeChat.recommendationUsage.inputTokens)} in /{" "}
+                      {formatTokens(activeChat.recommendationUsage.outputTokens)} out ·{" "}
+                      {formatUsd(activeChat.recommendationUsage.costUsd)}
+                    </p>
+                  )}
+                </section>
+              )}
+
+            {error !== null && (
+              <div className="lab-alert lab-alert-error">
+                <AlertTriangle size={15} /> {error}{" "}
+                <button
+                  type="button"
+                  className="lab-link-btn"
+                  onClick={() => { setError(null); }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+          </div>
+
+          <footer className="lab-chat-composer-wrap">
+            <div className="lab-chat-concepts">
+              <div className="lab-chat-concepts-head">
+                <span>
+                  <Sparkles size={13} /> Concept clusters
+                </span>
+                <span className="lab-muted lab-small">
+                  {selectedClusters.length > 0
+                    ? `${selectedClusters.length} selected · ${selectedClusterSourceIds.length} file${
+                        selectedClusterSourceIds.length === 1 ? "" : "s"
+                      }`
+                    : "Using all active sources"}
+                </span>
+              </div>
+              {clusters.length === 0 ? (
+                <button
+                  type="button"
+                  className="lab-link-btn"
+                  onClick={() => {
+                    goTab("sources");
+                  }}
+                >
+                  Create clusters in Sources
+                </button>
+              ) : (
+                <div className="lab-chip-row">
+                  {clusters.map((cluster) => {
+                    const selected = selectedClusterIds.includes(cluster.id);
+                    return (
+                      <button
+                        key={cluster.id}
+                        type="button"
+                        className={`lab-cluster-chip ${selected ? "is-active" : ""}`}
+                        aria-pressed={selected}
+                        title={cluster.description || `${cluster.name} cluster`}
+                        disabled={running}
+                        onClick={() => {
+                          toggleCluster(cluster.id);
+                        }}
+                      >
+                        <span>{cluster.name}</span>
+                        <span className="lab-cluster-count">{cluster.sourceIds.length}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {selectedClusters.length > 0 && selectedClusterSourceIds.length === 0 && (
+                <p className="lab-muted lab-small">
+                  The selected clusters have no files assigned yet. Add files in Sources.
+                </p>
+              )}
+              <label
+                className={`lab-chat-web-search ${webSearch && webSearchAvailable ? "is-active" : ""}`}
+                title={
+                  webSearchAvailable
+                    ? "Use the provider's live web-search tool for this question."
+                    : "Available with DeepSeek Flash, OpenAI, Anthropic, or Google Gemini."
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={webSearch && webSearchAvailable}
+                  disabled={running || !webSearchAvailable}
+                  onChange={(event) => {
+                    setWebSearch(event.target.checked);
+                  }}
+                />
+                <Search size={13} />
+                <span>Search web</span>
+              </label>
+              {!webSearchAvailable && (
+                <span className="lab-chat-web-search-note">
+                  DeepSeek Flash, OpenAI, Anthropic, or Gemini
+                </span>
+              )}
+            </div>
+            <details className="lab-chat-options">
+              <summary>Options</summary>
+              <div className="lab-chat-options-grid">
+                <label className="lab-field">
+                  <span className="lab-field-label">Agent mode</span>
+                  <select
+                    value={mode}
+                    disabled={running}
+                    onChange={(event) => {
+                      setMode(event.target.value as AgentMode);
+                    }}
+                  >
+                    {MODE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="lab-field">
+                  <span className="lab-field-label">Context engine</span>
+                  <select
+                    value={engineKind}
+                    disabled={running}
+                    onChange={(event) => {
+                      setEngineOverride(event.target.value as EngineKind);
+                    }}
+                  >
+                    <option value="native">Native · local BM25</option>
+                    <option value="meko">Meko · cloud context</option>
+                  </select>
+                </label>
+                <label className="lab-field">
+                  <span className="lab-field-label">Session id</span>
+                  <div className="lab-inline-control">
+                    <input
+                      type="text"
+                      value={sessionId}
+                      disabled={running}
+                      onChange={(event) => { setSessionId(event.target.value); }}
+                    />
+                    <button
+                      type="button"
+                      className="lab-btn"
+                      disabled={running}
+                      onClick={() => { setSessionId(createSessionId()); }}
+                    >
+                      New
+                    </button>
+                  </div>
+                </label>
+              </div>
+              <label className="lab-check-inline">
+                <input
+                  type="checkbox"
+                  checked={useMemory}
+                  disabled={running}
+                  onChange={(event) => { setUseMemory(event.target.checked); }}
+                />
+                <span>Agents share findings and memory for this session.</span>
+              </label>
+            </details>
+
+            <div className="lab-chat-composer">
+              <textarea
+                ref={questionInputRef}
+                rows={2}
+                value={question}
+                placeholder={
+                  activeChat !== null
+                    ? "Ask a follow-up question…"
+                    : "Ask about your books and context documents…"
+                }
+                disabled={running}
+                onChange={(event) => { setQuestion(event.target.value); }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    if (!running && question.trim() !== "" && configIssue === null) {
+                      void handleRun();
+                    }
+                  }
+                }}
+              />
+              <div className="lab-chat-composer-buttons">
+                {activeChat !== null && (
+                  <button
+                    type="button"
+                    className="lab-btn lab-chat-suggest-btn"
+                    disabled={running || generatingRecommendations || configIssue !== null}
+                    title="Generate suggested follow-up questions"
+                    onClick={() => {
+                      void makeRecommendations();
+                    }}
+                  >
+                    {generatingRecommendations ? (
+                      <Loader2 size={15} className="lab-spin" />
+                    ) : (
+                      <Sparkles size={15} />
+                    )}
+                    Suggest
+                  </button>
+                )}
+                {running ? (
+                  <button
+                    type="button"
+                    className="lab-btn lab-btn-danger"
+                    onClick={() => abortRef.current?.abort()}
+                  >
+                    <Square size={14} /> Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="lab-btn lab-btn-primary"
+                    disabled={question.trim() === "" || configIssue !== null}
+                    onClick={() => {
+                      void handleRun();
+                    }}
+                  >
+                    <Search size={15} /> Ask
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="lab-chat-hint">Enter to send · Shift+Enter for a new line</p>
+          </footer>
+        </div>
+      </section>
+
+      {auditOpen && activeChat !== null && (
+        <div
+          className="lab-audit-backdrop"
+          onClick={() => { setAuditOpen(false); }}
+          role="presentation"
+        >
+          <aside
+            className="lab-audit-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Context and audit"
+            onClick={(event) => { event.stopPropagation(); }}
+          >
+            <header className="lab-audit-drawer-head">
+              <div>
+                <span className="lab-eyebrow">Optional details</span>
+                <h2>Context &amp; audit</h2>
+              </div>
+              <button
+                type="button"
+                className="lab-btn lab-btn-small"
+                aria-label="Close context and audit"
+                onClick={() => { setAuditOpen(false); }}
+              >
+                <X size={15} /> Close
+              </button>
+            </header>
+            <div className="lab-audit-drawer-body">
+              <p className="lab-muted lab-small">{activeChat.question}</p>
+              {(activeChat.clusterIds?.length ?? 0) > 0 && (
+                <div className="lab-note-row">
+                  <span className="lab-badge">Concepts</span>
+                  {clusters
+                    .filter((cluster) => activeChat.clusterIds?.includes(cluster.id))
+                    .map((cluster) => (
+                      <span key={cluster.id} className="lab-chip">
+                        {cluster.name}
+                      </span>
+                    ))}
+                </div>
+              )}
+              <div className="lab-detail-summary">
+                <span>{activeChat.steps.length} trace steps</span>
+                <span>{activeChat.passages.length} passages</span>
+                <span>{activeChat.memoriesWritten?.length ?? 0} memories</span>
+                <span>{formatTokens(activeChat.totals.inputTokens)} input</span>
+                <span>{formatTokens(activeChat.totals.outputTokens)} output</span>
+                <span>{formatUsd(activeChat.totals.costUsd)}</span>
+                <span>{formatMs(activeChat.totals.latencyMs)}</span>
+              </div>
+              {audit !== null && (
+                <section className="lab-detail-section">
+                  <h3>Citation audit</h3>
+                  <div className="lab-note-row">
+                    <span className="lab-chip">{audit.citations.length} citations</span>
+                    <span className="lab-chip lab-chip-ok">{audit.citedRefs.length} matched</span>
+                    <span className="lab-chip">{audit.uncitedRefs.length} uncited</span>
+                    {audit.unknown.length > 0 && (
+                      <span className="lab-chip lab-chip-warn">
+                        Unmatched: {audit.unknown.slice(0, 4).join(", ")}
+                      </span>
+                    )}
+                  </div>
+                  {audit.citedRefs.length > 0 && (
+                    <p className="lab-muted lab-small">
+                      Matched: {audit.citedRefs.map((ref) => ref.label).join(" · ")}
+                    </p>
+                  )}
+                </section>
+              )}
+              <section className="lab-detail-section">
+                <h3>Retrieved context ({activeChat.passages.length})</h3>
+                {activeChat.passages.length === 0 ? (
+                  <p className="lab-muted lab-small">No passages were retrieved.</p>
+                ) : (
+                  <div className="lab-passages">
+                    {activeChat.passages.map((passage: RetrievedPassage, index: number) => (
+                      <article
+                        key={`${passage.chunkId ?? passage.memoryId ?? index}`}
+                        className="lab-passage"
+                      >
+                        <header>
+                          <span className="lab-passage-label">{passage.ref.label}</span>
+                          <span className="lab-muted lab-small">
+                            {passage.ref.sourceTitle} · {passage.ref.chapterTitle} · score{" "}
+                            {passage.score.toFixed(2)}
+                          </span>
+                        </header>
+                        <MarkdownText
+                          text={passage.text}
+                          className="lab-passage-text lab-markdown"
+                          cache
+                        />
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+              {(activeChat.memoriesWritten?.length ?? 0) > 0 && (
+                <section className="lab-detail-section">
+                  <h3>
+                    <Brain size={16} /> Memory links ({activeChat.memoriesWritten?.length ?? 0})
+                  </h3>
+                  <div className="lab-memory-list">
+                    {activeChat.memoriesWritten?.map((item) => (
+                      <article key={item.id} className="lab-memory-item">
+                        <div className="lab-note-row">
+                          <span className="lab-badge">
+                            {item.scope} · {item.kind}
+                          </span>
+                          {item.agent !== undefined && (
+                            <span className="lab-badge">{item.agent}</span>
+                          )}
+                          <span className="lab-muted lab-small">{item.id}</span>
+                        </div>
+                        <MarkdownText text={item.text} className="lab-markdown" />
+                        {item.refs !== undefined && item.refs.length > 0 && (
+                          <p className="lab-muted lab-small">Refs: {refsLabel(item.refs)}</p>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <details className="lab-details lab-detail-section">
+                <summary>Audit trace ({activeChat.steps.length} steps)</summary>
+                <div className="lab-trace-wrap">
+                  <table className="lab-table lab-trace-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Agent</th>
+                        <th>Action</th>
+                        <th>Tokens in/out</th>
+                        <th>Cost</th>
+                        <th>Latency</th>
+                        <th>Refs / memory ids</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeChat.steps.map((step: TraceStep, index: number) => (
+                        <tr key={step.id}>
+                          <td>{index + 1}</td>
+                          <td>{step.agent}</td>
+                          <td>
+                            {step.action}
+                            {step.usedInAnswer === true && (
+                              <span className="lab-badge lab-badge-ok lab-badge-tiny">
+                                in answer
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            {step.inputTokens > 0 || step.outputTokens > 0
+                              ? `${step.inputTokens.toLocaleString()} / ${step.outputTokens.toLocaleString()}`
+                              : "—"}
+                          </td>
+                          <td>{step.costUsd !== undefined ? formatUsd(step.costUsd) : "—"}</td>
+                          <td>{formatMs(step.latencyMs)}</td>
+                          <td>
+                            {step.refs.length > 0 && <div>Refs: {refsLabel(step.refs)}</div>}
+                            {step.memoryIds.length > 0 && (
+                              <div className="lab-muted">
+                                Memory ids: {step.memoryIds.map((id) => id.slice(-8)).join(", ")}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {step.detail}
+                            {step.text !== undefined && step.text !== "" && (
+                              <details>
+                                <summary>View step text</summary>
+                                <pre className="lab-pre lab-pre-small">{step.text}</pre>
+                              </details>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

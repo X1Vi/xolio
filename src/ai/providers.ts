@@ -1,4 +1,5 @@
-import type { LanguageModel, streamText } from 'ai';
+import type { LanguageModel, ToolSet, streamText } from 'ai';
+import type { MetadataExtractor } from '@ai-sdk/openai-compatible';
 import type { AiConfig, ProviderId } from './types';
 
 type StreamTextProviderOptions = NonNullable<Parameters<typeof streamText>[0]['providerOptions']>;
@@ -53,15 +54,15 @@ export const PROVIDERS: readonly ProviderPreset[] = [
   {
     id: 'deepseek',
     label: 'DeepSeek',
-    defaultModel: 'deepseek-v4-flash',
-    suggestedModels: ['deepseek-v4-flash', 'deepseek-v4-pro'],
+    defaultModel: 'deepseek-flash',
+    suggestedModels: ['deepseek-flash', 'deepseek-v4-pro'],
     requiresApiKey: true,
     requiresBaseUrl: false,
     baseUrlEditable: true,
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     apiKeyHint: 'sk-…',
     corsNote:
-      'DeepSeek does not send CORS headers, so a static web app cannot call api.deepseek.com directly. Enter a proxy or gateway base URL, or use OpenRouter with a DeepSeek model instead.',
+      'DeepSeek may allow direct browser requests depending on your network; if requests fail with a network error, enter a proxy or gateway base URL, or use OpenRouter with a DeepSeek model instead.',
   },
   {
     id: 'openrouter',
@@ -161,6 +162,108 @@ export function resolveBaseUrl(config: AiConfig): string {
   return config.baseUrl.trim() !== '' ? config.baseUrl.trim() : getPreset(config.providerId).defaultBaseUrl;
 }
 
+/** Whether the selected provider/model has a server-side web search tool. */
+export function supportsWebSearch(config: AiConfig): boolean {
+  if (
+    config.providerId === 'openai' ||
+    config.providerId === 'anthropic' ||
+    config.providerId === 'google'
+  ) {
+    return true;
+  }
+  if (
+    config.providerId !== 'deepseek' ||
+    resolveModelName(config).toLowerCase() !== 'deepseek-flash'
+  ) {
+    return false;
+  }
+  try {
+    return new URL(resolveBaseUrl(config)).hostname === 'api.deepseek.com';
+  } catch {
+    return false;
+  }
+}
+
+interface WebSearchSource {
+  readonly [key: string]: string;
+  readonly title: string;
+  readonly url: string;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+function parseWebSearchSources(body: unknown): WebSearchSource[] {
+  const root = asRecord(body);
+  const choices = root?.['choices'];
+  const message =
+    Array.isArray(choices) && choices.length > 0
+      ? asRecord(asRecord(choices[0])?.['message'])
+      : null;
+  if (message === null) return [];
+
+  const sources = new Map<string, WebSearchSource>();
+  const addSource = (urlValue: unknown, titleValue: unknown, fallback?: unknown): void => {
+    if (typeof urlValue !== 'string') return;
+    try {
+      const url = new URL(urlValue);
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+      const title =
+        typeof titleValue === 'string' && titleValue.trim() !== ''
+          ? titleValue.trim()
+          : typeof fallback === 'string' && fallback.trim() !== ''
+            ? fallback.trim()
+            : url.hostname;
+      sources.set(url.href, { title, url: url.href });
+    } catch {
+      // Ignore malformed provider citations.
+    }
+  };
+
+  const annotations = message['annotations'];
+  if (Array.isArray(annotations)) {
+    for (const annotation of annotations) {
+      const citation = asRecord(asRecord(annotation)?.['url_citation']);
+      if (citation !== null) addSource(citation['url'], citation['title']);
+    }
+  }
+
+  const serverToolCalls = message['server_tool_calls'];
+  if (Array.isArray(serverToolCalls)) {
+    for (const step of serverToolCalls) {
+      const calls = asRecord(step)?.['calls'];
+      if (!Array.isArray(calls)) continue;
+      for (const call of calls) {
+        const found = asRecord(call)?.['sources'];
+        if (!Array.isArray(found)) continue;
+        for (const source of found) {
+          const record = asRecord(source);
+          if (record !== null) {
+            addSource(record['url'], record['title'], record['site_name']);
+          }
+        }
+      }
+    }
+  }
+  return [...sources.values()];
+}
+
+const deepSeekWebSearchMetadata: MetadataExtractor = {
+  extractMetadata({ parsedBody }) {
+    const sources = parseWebSearchSources(parsedBody);
+    return Promise.resolve(
+      sources.length > 0 ? { deepseek: { webSearchSources: sources } } : undefined,
+    );
+  },
+  createStreamExtractor() {
+    return {
+      processChunk: () => undefined,
+      buildMetadata: () => undefined,
+    };
+  },
+};
+
 /**
  * DeepSeek V4 models reason by default, and reasoning tokens count against the output budget,
  * which can leave a response with no visible answer. Different endpoints spell the off-switch
@@ -179,9 +282,17 @@ export function resolveReasoningOffOptions(config: AiConfig): StreamTextProvider
   return { [provider]: { thinking: { type: 'disabled' } } };
 }
 
-export async function createLanguageModel(config: AiConfig): Promise<LanguageModel> {
+export async function createLanguageModel(
+  config: AiConfig,
+  options: { readonly webSearch?: boolean } = {},
+): Promise<LanguageModel> {
   const model = resolveModelName(config);
   const apiKey = config.apiKey.trim();
+  if (options.webSearch === true && !supportsWebSearch(config)) {
+    throw new Error(
+      'Web search is available with DeepSeek Flash, OpenAI, Anthropic, or Google Gemini.',
+    );
+  }
 
   switch (config.providerId) {
     case 'openai': {
@@ -199,7 +310,31 @@ export async function createLanguageModel(config: AiConfig): Promise<LanguageMod
       const { createGoogle } = await import('@ai-sdk/google');
       return createGoogle({ apiKey })(model);
     }
-    case 'deepseek':
+    case 'deepseek': {
+      const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible');
+      const preset = getPreset(config.providerId);
+      const baseURL = resolveBaseUrl(config);
+      if (baseURL === '') {
+        throw new Error(`Add a base URL for ${preset.label}.`);
+      }
+      const provider = createOpenAICompatible({
+        name: preset.id,
+        baseURL,
+        ...(apiKey !== '' ? { apiKey } : {}),
+        ...(options.webSearch === true
+          ? {
+              transformRequestBody: (body) => ({
+                ...body,
+                thinking: { type: 'disabled' },
+                safety_check: { level: 'high' },
+                tools: [{ type: 'deepseek_web_search' }, { type: 'deepseek_read_url' }],
+              }),
+              metadataExtractor: deepSeekWebSearchMetadata,
+            }
+          : {}),
+      });
+      return provider(model);
+    }
     case 'openrouter':
     case 'groq':
     case 'xai':
@@ -219,5 +354,42 @@ export async function createLanguageModel(config: AiConfig): Promise<LanguageMod
       });
       return provider(model);
     }
+  }
+}
+
+export interface AiLanguageModel {
+  readonly model: LanguageModel;
+  readonly tools?: ToolSet;
+}
+
+/** Build a provider model plus its native web-search tool when supported. */
+export async function createLanguageModelWithTools(config: AiConfig): Promise<AiLanguageModel> {
+  const model = resolveModelName(config);
+  const apiKey = config.apiKey.trim();
+
+  switch (config.providerId) {
+    case 'openai': {
+      const { createOpenAI } = await import('@ai-sdk/openai');
+      const provider = createOpenAI({ apiKey });
+      return { model: provider.responses(model), tools: { web_search: provider.tools.webSearch() } };
+    }
+    case 'anthropic': {
+      const { createAnthropic } = await import('@ai-sdk/anthropic');
+      const provider = createAnthropic({
+        apiKey,
+        headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
+      });
+      return {
+        model: provider(model),
+        tools: { web_search: provider.tools.webSearch_20250305({ maxUses: 5 }) },
+      };
+    }
+    case 'google': {
+      const { createGoogle } = await import('@ai-sdk/google');
+      const provider = createGoogle({ apiKey });
+      return { model: provider(model), tools: { web_search: provider.tools.googleSearch({}) } };
+    }
+    default:
+      return { model: await createLanguageModel(config) };
   }
 }

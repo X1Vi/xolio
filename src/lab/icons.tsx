@@ -1,0 +1,235 @@
+/* eslint-disable react-refresh/only-export-components -- Lab icon set module exports only icon components. */
+import type { ReactNode } from "react";
+
+interface IconProps {
+  readonly size?: number;
+  readonly className?: string;
+}
+
+function IconBase({
+  size = 24,
+  className,
+  children,
+}: IconProps & { readonly children: ReactNode }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+function createIcon(children: ReactNode) {
+  return function LabIcon(props: IconProps) {
+    return <IconBase {...props}>{children}</IconBase>;
+  };
+}
+
+const circle = <circle cx="12" cy="12" r="9" />;
+
+export const AlertTriangle = createIcon(
+  <>
+    <path d="M10.3 3.9 2 17.9A2 2 0 0 0 3.7 21h16.6a2 2 0 0 0 1.7-3.1L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+    <path d="M12 9v4" />
+    <path d="M12 17h.01" />
+  </>,
+);
+export const ArrowLeft = createIcon(
+  <>
+    <path d="M19 12H5" />
+    <path d="m12 19-7-7 7-7" />
+  </>,
+);
+export const BarChart3 = createIcon(
+  <>
+    <path d="M4 20V10" />
+    <path d="M10 20V4" />
+    <path d="M16 20v-7" />
+    <path d="M22 20H2" />
+  </>,
+);
+export const BookOpen = createIcon(
+  <>
+    <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22Z" />
+    <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5a2.5 2.5 0 0 1 2.5 2Z" />
+  </>,
+);
+export const Brain = createIcon(
+  <>
+    <path d="M9.5 4A3 3 0 0 0 6 6.7 3.2 3.2 0 0 0 4 12a3.2 3.2 0 0 0 2 5.2A3.1 3.1 0 0 0 9.5 20c1.4 0 2.5-.8 2.5-2V6c0-1.2-1.1-2-2.5-2Z" />
+    <path d="M14.5 4A3 3 0 0 1 18 6.7 3.2 3.2 0 0 1 20 12a3.2 3.2 0 0 1-2 5.2 3.1 3.1 0 0 1-3.5 2.8c-1.4 0-2.5-.8-2.5-2V6c0-1.2 1.1-2 2.5-2Z" />
+  </>,
+);
+export const CheckCircle2 = createIcon(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8.5 12.5 2.5 2.5 4.5-5" />
+  </>,
+);
+export const ChevronDown = createIcon(<path d="m6 9 6 6 6-6" />);
+export const ChevronRight = createIcon(<path d="m9 6 6 6-6 6" />);
+export const Cloud = createIcon(
+  <path d="M17.5 19H7a5 5 0 0 1-.8-9.9A6.5 6.5 0 0 1 19 10.5a4.3 4.3 0 0 1-1.5 8.5Z" />,
+);
+export const CloudUpload = createIcon(
+  <>
+    <path d="M17.5 17H7a4.5 4.5 0 0 1-.7-8.9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 7.5Z" />
+    <path d="M12 12v7" />
+    <path d="m9 15 3-3 3 3" />
+  </>,
+);
+export const Copy = createIcon(
+  <>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </>,
+);
+export const Cpu = createIcon(
+  <>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+    <rect x="9" y="9" width="6" height="6" rx="1" />
+    <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+  </>,
+);
+export const Download = createIcon(
+  <>
+    <path d="M12 3v12" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M5 21h14" />
+  </>,
+);
+export const FileJson = createIcon(
+  <>
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+    <path d="M14 2v6h6" />
+    <path d="M9 13c-1 0-1 1-1 1s0 1 1 1M15 13c1 0 1 1 1 1s0 1-1 1M11 17h2" />
+  </>,
+);
+export const FileText = createIcon(
+  <>
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+    <path d="M14 2v6h6M8 13h8M8 17h6" />
+  </>,
+);
+export const FlaskConical = createIcon(
+  <>
+    <path d="M9 3h6M10 3v6.5L4.7 18.8A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.8-2.2L14 9.5V3" />
+    <path d="M7.5 15h9" />
+  </>,
+);
+export const Info = createIcon(
+  <>
+    {circle}
+    <path d="M12 11v5M12 8h.01" />
+  </>,
+);
+export const KeyRound = createIcon(
+  <>
+    <circle cx="7.5" cy="15.5" r="4.5" />
+    <path d="m10.8 12.2 8.7-8.7M16 7l3 3M19 4l1.5 1.5" />
+  </>,
+);
+export const Library = createIcon(
+  <>
+    <path d="M4 3v18M8 3v18M12 3v18" />
+    <path d="m16 4 4 17" />
+  </>,
+);
+export const Loader2 = createIcon(<path d="M21 12a9 9 0 1 1-6.2-8.6" />);
+export const MessageSquare = createIcon(
+  <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />,
+);
+export const Play = createIcon(<path d="m6 3 15 9-15 9Z" />);
+export const PlugZap = createIcon(
+  <>
+    <path d="M13 2 4 14h7l-1 8 9-12h-7Z" />
+  </>,
+);
+export const RefreshCw = createIcon(
+  <>
+    <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+    <path d="M3 21v-5h5" />
+    <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
+    <path d="M21 3v5h-5" />
+  </>,
+);
+export const Search = createIcon(
+  <>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-4-4" />
+  </>,
+);
+export const Settings = createIcon(
+  <>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+  </>,
+);
+export const ShieldCheck = createIcon(
+  <>
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+    <path d="m9 12 2 2 4-4" />
+  </>,
+);
+export const Sparkles = createIcon(
+  <>
+    <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z" />
+    <path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" />
+  </>,
+);
+export const Square = createIcon(<rect x="4" y="4" width="16" height="16" rx="2" />);
+export const Table2 = createIcon(
+  <>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 10h18M3 15h18M9 4v16" />
+  </>,
+);
+export const Trash2 = createIcon(
+  <>
+    <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6" />
+    <path d="M10 11v6M14 11v6" />
+  </>,
+);
+export const Upload = createIcon(
+  <>
+    <path d="M12 16V4" />
+    <path d="m7 9 5-5 5 5" />
+    <path d="M5 20h14" />
+  </>,
+);
+export const UserRound = createIcon(
+  <>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </>,
+);
+export const Users = createIcon(
+  <>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2 21a7 7 0 0 1 14 0" />
+    <path d="M16 5.5a3.5 3.5 0 0 1 0 6.5M18 21a6 6 0 0 0-3-5.2" />
+  </>,
+);
+export const X = createIcon(
+  <>
+    <path d="m6 6 12 12M18 6 6 18" />
+  </>,
+);
+export const XCircle = createIcon(
+  <>
+    {circle}
+    <path d="m9 9 6 6M15 9l-6 6" />
+  </>,
+);
