@@ -1,14 +1,20 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft } from "./icons";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ContextDoc } from "../context/types";
 import type { ReaderDisplaySettings } from "../lib/display";
 import { displayCssVars } from "../lib/display";
-import type { MarkdownBook } from "../lib/books";
+import type { Book, MarkdownBook } from "../lib/books";
 import { DisplaySettings } from "../components/DisplaySettings";
 import { MarkdownReader } from "../components/MarkdownReader";
 
-interface ContextReaderProps {
-  readonly doc: ContextDoc;
+const PdfReader = lazy(() =>
+  import("../components/PdfReader").then((module) => ({ default: module.PdfReader })),
+);
+const EpubReader = lazy(() =>
+  import("../components/EpubReader").then((module) => ({ default: module.EpubReader })),
+);
+
+interface ContextReaderBaseProps {
   readonly theme: "light" | "dark";
   readonly toggleTheme: () => void;
   readonly settings: ReaderDisplaySettings;
@@ -17,15 +23,28 @@ interface ContextReaderProps {
   readonly onClose: () => void;
 }
 
-export function ContextReader(props: ContextReaderProps) {
-  const { doc, theme, toggleTheme, settings, updateSettings, resetSettings, onClose } = props;
-  const [displayOpen, setDisplayOpen] = useState(false);
-  const book = useMemo<MarkdownBook>(
-    () => ({ format: "markdown", name: doc.name, text: doc.text }),
-    [doc.name, doc.text],
+type ContextReaderProps = ContextReaderBaseProps &
+  (
+    | { readonly doc: ContextDoc; readonly book?: undefined }
+    | { readonly doc?: undefined; readonly book: Book }
   );
+
+export function ContextReader(props: ContextReaderProps) {
+  const { doc, book, theme, toggleTheme, settings, updateSettings, resetSettings, onClose } = props;
+  const [displayOpen, setDisplayOpen] = useState(false);
+  const markdownBook = useMemo<MarkdownBook | null>(() => {
+    if (book !== undefined) return book.format === "markdown" ? book : null;
+    return { format: "markdown", name: doc.name, text: doc.text };
+  }, [book, doc]);
+  const title = book !== undefined ? book.name : doc.name;
+  const info =
+    doc !== undefined
+      ? `${doc.text.length.toLocaleString()} characters`
+      : book.format === "markdown"
+        ? `${book.text.length.toLocaleString()} characters`
+        : `${book.format.toUpperCase()} book`;
   const handleNoop = useCallback((): void => {
-    // The standalone context reader does not save reader selection or position.
+    // The Lab reader does not save reader selection or position.
   }, []);
 
   useEffect(() => {
@@ -54,8 +73,8 @@ export function ContextReader(props: ContextReaderProps) {
             <ArrowLeft size={16} /> Back to sources
           </button>
           <div className="lab-reader-title">
-            <h2 id="lab-reader-title">{doc.name}</h2>
-            <span>{doc.text.length.toLocaleString()} characters</span>
+            <h2 id="lab-reader-title">{title}</h2>
+            <span>{info}</span>
           </div>
           <div className="lab-row lab-reader-actions">
             <button
@@ -83,13 +102,39 @@ export function ContextReader(props: ContextReaderProps) {
           </div>
         )}
         <div className="lab-reader-content" style={displayCssVars(settings)}>
-          <MarkdownReader
-            book={book}
-            highlights={[]}
-            jumpRequest={null}
-            onSelectionChange={handleNoop}
-            onLocationChange={handleNoop}
-          />
+          {markdownBook !== null && (
+            <MarkdownReader
+              book={markdownBook}
+              highlights={[]}
+              jumpRequest={null}
+              onSelectionChange={handleNoop}
+              onLocationChange={handleNoop}
+            />
+          )}
+          {book?.format === "epub" && (
+            <Suspense fallback={<div className="reader-loading">Opening EPUB…</div>}>
+              <EpubReader
+                book={book}
+                theme={theme}
+                display={settings}
+                highlights={[]}
+                jumpRequest={null}
+                onSelectionChange={handleNoop}
+                onLocationChange={handleNoop}
+              />
+            </Suspense>
+          )}
+          {book?.format === "pdf" && (
+            <Suspense fallback={<div className="reader-loading">Opening PDF…</div>}>
+              <PdfReader
+                book={book}
+                highlights={[]}
+                jumpRequest={null}
+                onSelectionChange={handleNoop}
+                onLocationChange={handleNoop}
+              />
+            </Suspense>
+          )}
         </div>
       </section>
     </div>

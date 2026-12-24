@@ -1,6 +1,7 @@
 import type { ChatRecord, DesktopFolderInfo } from "../context/desktopStore";
 import type { Cluster, ContextConfig, ContextDoc, IndexSummary } from "../context/types";
 import type { AiConfigState } from "../ai/settings";
+import type { Book } from "../lib/books";
 import type { ReaderDisplaySettings } from "../lib/display";
 import type { Theme } from "../hooks/useTheme";
 
@@ -31,6 +32,7 @@ export interface LabPanelProps {
   readonly setSeparateAiKey: (key: string) => void;
   readonly setUseSeparateAiKey: (enabled: boolean) => void;
   readonly onReadDoc: (doc: ContextDoc) => void;
+  readonly onReadBook: (book: Book) => void;
   readonly theme: Theme;
   readonly toggleTheme: () => void;
   readonly displaySettings: ReaderDisplaySettings;

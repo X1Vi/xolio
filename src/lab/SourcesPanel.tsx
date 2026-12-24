@@ -19,6 +19,7 @@ import { writeDesktopFile } from "../context/desktopStore";
 import { errorMessage, formatChars, newId } from "../context/util";
 import { loadActiveSourceIds, saveActiveSourceIds, type IndexProgress } from "../context/indexes";
 import { getIndex } from "../context/indexes";
+import { indexToReadableDoc } from "../context/readable";
 import { deleteCluster, listDocs, putCluster } from "../context/store";
 import {
   addContextDoc,
@@ -31,7 +32,8 @@ import {
 } from "../context/service";
 import type { Cluster, ContextDoc, IndexSummary } from "../context/types";
 import type { LibraryEntry } from "../lib/library";
-import { getAllLibraryEntries } from "../lib/db";
+import { getAllLibraryEntries, getLibraryEntry } from "../lib/db";
+import { openEntry } from "../lib/libraryOps";
 import { downloadText, formatBytes, formatDate, isAbortError } from "./format";
 import type { LabPanelProps } from "./panelTypes";
 
@@ -50,6 +52,7 @@ export function SourcesPanel(props: LabPanelProps) {
     setContextConfig,
     notify,
     onReadDoc,
+    onReadBook,
     desktop,
   } = props;
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
@@ -59,6 +62,7 @@ export function SourcesPanel(props: LabPanelProps) {
   const [activeIds, setActiveIds] = useState<string[] | null>(() => loadActiveSourceIds());
   const [indexing, setIndexing] = useState<Record<string, JobProgress>>({});
   const [preparing, setPreparing] = useState<Record<string, string>>({});
+  const [openingSourceId, setOpeningSourceId] = useState<string | null>(null);
   const [docBusy, setDocBusy] = useState(false);
   const [docProgress, setDocProgress] = useState("");
   const [createMarkdownOpen, setCreateMarkdownOpen] = useState(false);
@@ -358,6 +362,61 @@ export function SourcesPanel(props: LabPanelProps) {
     [notify, refreshClusters],
   );
 
+  const openSummary = useCallback(
+    async (summary: IndexSummary): Promise<void> => {
+      if (openingSourceId === summary.sourceId) return;
+      setOpeningSourceId(summary.sourceId);
+      try {
+        if (summary.sourceKind === "doc") {
+          const doc =
+            docs.find((item) => item.id === summary.sourceId) ??
+            (await listDocs()).find((item) => item.id === summary.sourceId);
+          if (doc !== undefined) {
+            onReadDoc(doc);
+            return;
+          }
+        } else {
+          let bookError: unknown = null;
+          const entry =
+            library.find((item) => item.id === summary.sourceId) ??
+            (await getLibraryEntry(summary.sourceId));
+          if (entry !== undefined) {
+            try {
+              const book = await openEntry(entry);
+              onReadBook(book);
+              return;
+            } catch (cause) {
+              bookError = cause;
+            }
+          }
+          const index = await getIndex(summary.sourceId);
+          if (index === undefined) {
+            throw new Error(
+              errorMessage(
+                bookError,
+                "This book is no longer in your library and its stored index is missing. Re-index it or add it again.",
+              ),
+            );
+          }
+          onReadDoc(indexToReadableDoc(index));
+          return;
+        }
+        const index = await getIndex(summary.sourceId);
+        if (index === undefined) {
+          throw new Error(
+            "The original file is no longer available and its stored index is missing. Add the source again.",
+          );
+        }
+        onReadDoc(indexToReadableDoc(index));
+      } catch (cause) {
+        notify(errorMessage(cause, "Could not open that source."), "error");
+      } finally {
+        setOpeningSourceId(null);
+      }
+    },
+    [docs, library, notify, onReadBook, onReadDoc, openingSourceId],
+  );
+
   const removeSummary = useCallback(
     async (summary: IndexSummary): Promise<void> => {
       const label = summary.sourceKind === "doc" ? "context document" : "book index";
@@ -592,20 +651,40 @@ export function SourcesPanel(props: LabPanelProps) {
                         Assign files from Indexed sources below.
                       </span>
                     ) : (
-                      memberSummaries.map((summary) => (
-                        <span key={summary.sourceId} className="lab-cluster-member">
-                          <span>{summary.title}</span>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${summary.title} from ${cluster.name}`}
-                            onClick={() => {
-                              void toggleClusterSource(cluster, summary.sourceId);
-                            }}
-                          >
-                            <XCircle size={12} />
-                          </button>
-                        </span>
-                      ))
+                      memberSummaries.map((summary) => {
+                        const opening = openingSourceId === summary.sourceId;
+                        return (
+                          <span key={summary.sourceId} className="lab-cluster-member">
+                            <button
+                              type="button"
+                              className="lab-cluster-member-open"
+                              title={`Read ${summary.title}`}
+                              aria-label={`Read ${summary.title}`}
+                              disabled={opening}
+                              onClick={() => {
+                                void openSummary(summary);
+                              }}
+                            >
+                              {opening ? (
+                                <Loader2 size={12} className="lab-spin" />
+                              ) : (
+                                <BookOpen size={12} />
+                              )}
+                              <span>{summary.title}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="lab-cluster-member-remove"
+                              aria-label={`Remove ${summary.title} from ${cluster.name}`}
+                              onClick={() => {
+                                void toggleClusterSource(cluster, summary.sourceId);
+                              }}
+                            >
+                              <XCircle size={12} />
+                            </button>
+                          </span>
+                        );
+                      })
                     )}
                   </div>
                 </article>
@@ -823,7 +902,6 @@ export function SourcesPanel(props: LabPanelProps) {
             const uploadMessage = preparing[summary.sourceId];
             const uploading = uploadMessage !== undefined;
             const open = expanded[summary.sourceId] === true;
-            const doc = docs.find((item) => item.id === summary.sourceId);
             const assignedClusters = clusters.filter((cluster) =>
               cluster.sourceIds.includes(summary.sourceId),
             );
@@ -908,18 +986,22 @@ export function SourcesPanel(props: LabPanelProps) {
                         ? "Hide chapter outline"
                         : `Show chapter outline (${summary.chapterCount})`}
                     </button>
-                    {doc !== undefined && (
-                      <>
-                        {" "}
-                        <button
-                          type="button"
-                          className="lab-link-btn"
-                          onClick={() => { onReadDoc(doc); }}
-                        >
-                          <BookOpen size={14} /> Open reader
-                        </button>
-                      </>
-                    )}
+                    {" "}
+                    <button
+                      type="button"
+                      className="lab-link-btn"
+                      disabled={openingSourceId === summary.sourceId}
+                      onClick={() => {
+                        void openSummary(summary);
+                      }}
+                    >
+                      {openingSourceId === summary.sourceId ? (
+                        <Loader2 size={14} className="lab-spin" />
+                      ) : (
+                        <BookOpen size={14} />
+                      )}{" "}
+                      {openingSourceId === summary.sourceId ? "Opening…" : "Open reader"}
+                    </button>
                     {open && (
                       <ol className="lab-chapter-list">
                         {summary.chapterTitles.map((title, index) => (

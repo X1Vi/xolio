@@ -37,6 +37,7 @@ import { useAiConfig } from "../ai/settings";
 import type { AiConfig } from "../ai/types";
 import { useTheme } from "../hooks/useTheme";
 import { useReaderSettings } from "../hooks/useReaderSettings";
+import type { Book } from "../lib/books";
 import { ContextReader } from "./ContextReader";
 import { AskPanel } from "./AskPanel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -127,6 +128,7 @@ export function LabApp(props: LabAppProps) {
   });
   const [useSeparateAiKey, setUseSeparateAiKeyState] = useState(readSeparateAiKeyEnabled);
   const [readingDoc, setReadingDoc] = useState<ContextDoc | null>(null);
+  const [readingBook, setReadingBook] = useState<Book | null>(null);
   const providerKey =
     aiMemory.keysByProvider[labProvider] ??
     (readerAi.config.providerId === labProvider ? readerAi.config.apiKey.trim() : "");
@@ -444,6 +446,7 @@ export function LabApp(props: LabAppProps) {
     setSeparateAiKey,
     setUseSeparateAiKey,
     onReadDoc: setReadingDoc,
+    onReadBook: setReadingBook,
     theme,
     toggleTheme,
     displaySettings,
@@ -566,6 +569,19 @@ export function LabApp(props: LabAppProps) {
           resetSettings={resetDisplaySettings}
           onClose={() => {
             setReadingDoc(null);
+          }}
+        />
+      )}
+      {readingDoc === null && readingBook !== null && (
+        <ContextReader
+          book={readingBook}
+          theme={theme}
+          toggleTheme={toggleTheme}
+          settings={displaySettings}
+          updateSettings={updateDisplaySettings}
+          resetSettings={resetDisplaySettings}
+          onClose={() => {
+            setReadingBook(null);
           }}
         />
       )}

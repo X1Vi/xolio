@@ -32,6 +32,9 @@ export interface EpubLocation {
 }
 
 export interface EpubRendition {
+  readonly manager?: {
+    resize(width?: number, height?: number, epubcfi?: string): void;
+  };
   display(target?: string | number): Promise<void>;
   resize(width?: number, height?: number): void;
   next(): Promise<void>;

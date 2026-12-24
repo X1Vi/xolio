@@ -219,6 +219,12 @@ export function EpubReader(props: EpubReaderProps) {
     renditionRef.current = rendition;
     rendition.themes.default(epubDisplayStyles(themeRef.current, displayRef.current));
     const resizeObserver = new ResizeObserver((entries) => {
+      // A ResizeObserver delivery can already be queued when React unmounts
+      // the reader. epub.js clears its manager during destroy(), so never
+      // resize a stale rendition after cleanup.
+      if (disposed || renditionRef.current !== rendition || rendition.manager === undefined) {
+        return;
+      }
       const size = entries[0]?.contentRect;
       if (size !== undefined && size.width > 0 && size.height > 0) {
         rendition.resize(Math.floor(size.width), Math.floor(size.height));
