@@ -172,16 +172,26 @@ export function auditCitations(
   };
 }
 
+const ZERO_WIDTH_OR_SOFT_HYPHEN = /[\u200B-\u200D\uFEFF\u00AD]/g;
+const LINE_BREAK_HYPHEN = /(\p{L})-\s*\n\s*(\p{L})/gu;
+const BRACKETED_NOTE = /\[[^\]\n]{1,80}\]/g;
+
 function normalizeQuoteText(value: string): string {
   return value
     .normalize("NFKC")
+    .replace(ZERO_WIDTH_OR_SOFT_HYPHEN, "")
+    .replace(LINE_BREAK_HYPHEN, "$1$2")
+    .replace(BRACKETED_NOTE, " ")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
 function stripCodeForQuotes(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
+  return text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/~~~[\s\S]*?~~~/g, " ")
+    .replace(/`[^`\n]*`/g, " ");
 }
 
 /** Extract quoted spans from an answer, ignoring fenced/inline code. */
@@ -189,7 +199,12 @@ export function extractQuotedSpans(text: string): string[] {
   const cleaned = stripCodeForQuotes(text);
   const spans: string[] = [];
   const seen = new Set<string>();
-  const patterns = [/"([^"]{8,500}?)"/g, /“([^”]{8,500}?)”/g];
+  const patterns = [
+    /"([^"]{8,500}?)"/g,
+    /“([^“”]{8,500}?)”/g,
+    /«([^«»]{8,500}?)»/g,
+    /„([^“”]{8,500}?)“/g,
+  ];
   for (const pattern of patterns) {
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(cleaned)) !== null) {
@@ -206,7 +221,7 @@ export function extractQuotedSpans(text: string): string[] {
 
 function quoteSegments(quote: string): string[] {
   return quote
-    .split(/\.{3,}|…/)
+    .split(/\.{3,}|…|⋯/)
     .map((segment) => normalizeQuoteText(segment))
     .filter((segment) => segment.length >= 4);
 }

@@ -30,6 +30,50 @@ describe('describeAiError', () => {
     expect(describeAiError(error)).toMatch(/Provider error \(502\)/);
   });
 
+  it('explains context-length rejections without echoing provider details', () => {
+    const error = new StreamProviderError({
+      message: 'This model\'s maximum context length is 128000 tokens; private passage follows',
+      statusCode: 400,
+      isRetryable: false,
+    });
+    const message = describeAiError(error);
+    expect(message).toMatch(/too long for this model/i);
+    expect(message).not.toContain('private passage');
+  });
+
+  it('distinguishes quota failures from ordinary rate limits', () => {
+    const error = new StreamProviderError({
+      message: 'insufficient_quota: billing limit reached',
+      statusCode: 429,
+      isRetryable: false,
+    });
+    const message = describeAiError(error);
+    expect(message).toMatch(/quota|billing/i);
+    expect(message).not.toContain('insufficient_quota');
+  });
+
+  it('explains oversized requests and timeouts', () => {
+    const tooLarge = new StreamProviderError({
+      message: 'payload too large',
+      statusCode: 413,
+      isRetryable: false,
+    });
+    expect(describeAiError(tooLarge)).toMatch(/too large/i);
+
+    const timeout = new Error('timed out');
+    timeout.name = 'TimeoutError';
+    expect(describeAiError(timeout)).toMatch(/took too long|timed out/i);
+  });
+
+  it('explains billing problems', () => {
+    const error = new StreamProviderError({
+      message: 'insufficient balance',
+      statusCode: 402,
+      isRetryable: false,
+    });
+    expect(describeAiError(error)).toMatch(/billing|credit/i);
+  });
+
   it('explains network failures', () => {
     expect(describeAiError(new TypeError('Failed to fetch'))).toMatch(/Could not reach/);
   });

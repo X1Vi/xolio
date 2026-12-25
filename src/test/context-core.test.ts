@@ -349,6 +349,26 @@ describe("trace helpers", () => {
     expect(missing?.quote).toContain("all debts");
   });
 
+  it("tolerates citation labels, PDF hyphenation, and typographic quote variants inside quotes", () => {
+    const sources = [
+      "The international system was trans\u200Bformed by the inter-\nnational trade routes.",
+      "Strategy depends on deception and careful terrain assessment.",
+    ];
+    const audit = auditQuotes(
+      'As noted, "international system was transformed [Ch. 1]" and «Strategy depends on deception» and „careful terrain assessment“.',
+      sources,
+    );
+    expect(audit.total).toBe(3);
+    expect(audit.verified).toBe(3);
+    expect(audit.unverified).toBe(0);
+
+    const elided = auditQuotes(
+      '"Strategy depends on deception […] careful terrain assessment"',
+      sources,
+    );
+    expect(elided.verified).toBe(1);
+  });
+
   it("maps numeric citations to passages and falls back when steps have no answer refs", () => {
     const passageRef: TraceStep["refs"][number] = {
       sourceId: "src:test",
