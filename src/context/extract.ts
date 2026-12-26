@@ -288,15 +288,21 @@ function pageTextFromContent(items: readonly unknown[]): string {
   return text.replace(/[ \t]{2,}/g, " ").trim();
 }
 
-async function buildIndexFromPdf(
+export interface PdfIndexResult {
+  readonly index: DocumentIndex;
+  readonly text: string;
+}
+
+async function buildIndexFromPdfWithText(
   meta: BuildMeta,
   data: ArrayBuffer,
   options: ExtractOptions,
-): Promise<DocumentIndex> {
+): Promise<PdfIndexResult> {
   const { onProgress, signal } = options;
   const builder = createBuilder(meta);
   const loadingTask = pdfjs.getDocument({ data: data.slice(0), isEvalSupported: false });
   let doc: Awaited<typeof loadingTask.promise> | null = null;
+  const pageTexts: string[] = [];
   try {
     doc = await loadingTask.promise;
     const totalPages = doc.numPages;
@@ -314,6 +320,7 @@ async function buildIndexFromPdf(
       } finally {
         page.cleanup();
       }
+      pageTexts.push(text);
       const lines = text.split("\n");
       const heading = detectPdfHeading(lines);
       const fallbackGroup = Math.floor((pageNumber - 1) / groupSize);
@@ -362,7 +369,34 @@ async function buildIndexFromPdf(
     builder.startChapter(meta.title || "Document");
     builder.addText(meta.title || "Empty document");
   }
-  return builder.finish();
+  return {
+    index: builder.finish(),
+    text: pageTexts.filter((page) => page.trim() !== "").join("\n\n"),
+  };
+}
+
+async function buildIndexFromPdf(
+  meta: BuildMeta,
+  data: ArrayBuffer,
+  options: ExtractOptions,
+): Promise<DocumentIndex> {
+  return (await buildIndexFromPdfWithText(meta, data, options)).index;
+}
+
+/** Extract a PDF uploaded as a Lab context document (page-aware index + readable text). */
+export async function buildIndexFromPdfDoc(
+  docId: string,
+  name: string,
+  data: ArrayBuffer,
+  options: ExtractOptions = {},
+): Promise<PdfIndexResult> {
+  const title = titleFromFileName(name);
+  const contentHash = await sha256Hex(data);
+  return buildIndexFromPdfWithText(
+    { sourceId: docId, sourceKind: "doc", format: "pdf", title, contentHash },
+    data,
+    options,
+  );
 }
 
 // ── Public entry points ────────────────────────────────────────────────────
@@ -400,6 +434,9 @@ export async function buildIndexFromDoc(
   doc: ContextDoc,
   options: ExtractOptions = {},
 ): Promise<DocumentIndex> {
+  if (doc.format === "pdf" && doc.data !== undefined) {
+    return (await buildIndexFromPdfDoc(doc.id, doc.name, doc.data, options)).index;
+  }
   const contentHash = await sha256Hex(doc.text);
   return buildIndexFromMarkdownText(
     {

@@ -1,6 +1,6 @@
 import { getLibraryEntry } from "../lib/db";
 import { openEntry } from "../lib/libraryOps";
-import { buildIndexFromBook, buildIndexFromDoc } from "./extract";
+import { buildIndexFromBook, buildIndexFromDoc, buildIndexFromPdfDoc } from "./extract";
 import { clearBm25Cache } from "./native/retrieve";
 import { deleteIndex, loadIndex, saveIndex } from "./store";
 import type { ContextDoc, DocumentIndex } from "./types";
@@ -93,6 +93,33 @@ export async function buildDocIndex(
   await saveIndex(index);
   rememberIndex(index);
   return index;
+}
+
+export interface PdfDocIndexResult {
+  readonly index: DocumentIndex;
+  readonly text: string;
+}
+
+/** Extract and index an uploaded PDF context document, saving the derived index. */
+export async function buildPdfDocIndex(
+  docId: string,
+  name: string,
+  data: ArrayBuffer,
+  options: {
+    readonly onProgress?: (progress: IndexProgress) => void;
+    readonly signal?: AbortSignal;
+  } = {},
+): Promise<PdfDocIndexResult> {
+  const result = await buildIndexFromPdfDoc(docId, name, data, options);
+  throwIfAborted(options.signal);
+  if (result.text.trim() === "") {
+    throw new Error(
+      "No extractable text was found in that PDF — it may be a scanned image PDF.",
+    );
+  }
+  await saveIndex(result.index);
+  rememberIndex(result.index);
+  return result;
 }
 
 // ── Active source selection (localStorage) ─────────────────────────────────

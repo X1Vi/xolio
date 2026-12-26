@@ -696,18 +696,20 @@ export function SourcesPanel(props: LabPanelProps) {
 
       <section className="lab-card">
         <h3>
-          <Upload size={17} /> Context documents (.md, .markdown, .txt)
+          <Upload size={17} /> Context documents (.md, .markdown, .txt, .pdf)
         </h3>
         <p className="lab-muted">
           Add several separate documents as extra context sources for <code>/lab</code> — playbooks,
-          notes, book summaries, exported chapters. Each file becomes its own indexed source; up to{" "}
-          {formatChars(2_000_000)} characters per file for safety.
+          notes, book summaries, exported chapters, or PDFs. Markdown/text files are indexed by
+          heading; PDFs are extracted page by page with progress and a safety page cap. Each file
+          becomes its own indexed source; up to {formatChars(2_000_000)} characters per text file
+          for safety.
         </p>
         <div className="lab-row lab-row-wrap">
           <input
             ref={fileInput}
             type="file"
-            accept=".md,.markdown,.txt,.text,text/markdown,text/plain"
+            accept=".md,.markdown,.txt,.text,.pdf,text/markdown,text/plain,application/pdf"
             multiple
             className="lab-visually-hidden"
             onChange={(event) => {
@@ -722,7 +724,7 @@ export function SourcesPanel(props: LabPanelProps) {
             disabled={docBusy}
             onClick={() => fileInput.current?.click()}
           >
-            <FileText size={15} /> {docBusy ? "Indexing…" : "Choose Markdown / text files"}
+            <FileText size={15} /> {docBusy ? "Indexing…" : "Choose Markdown / text / PDF files"}
           </button>
           <span className="lab-muted lab-small">You can select multiple files at once.</span>
           <button
@@ -807,7 +809,7 @@ export function SourcesPanel(props: LabPanelProps) {
             <BookOpen size={22} />
             <p>
               Your library is empty. Import a PDF, EPUB, or Markdown book in the reader, or add{" "}
-              <code>.md</code> context documents above.
+              <code>.md</code> / <code>.pdf</code> context documents above.
             </p>
           </div>
         )}
@@ -886,7 +888,8 @@ export function SourcesPanel(props: LabPanelProps) {
           <div className="lab-empty">
             <Info size={22} />
             <p>
-              No indexed sources yet. Index a library book or add Markdown context documents above.
+              No indexed sources yet. Index a library book or add Markdown / PDF context documents
+              above.
             </p>
           </div>
         )}

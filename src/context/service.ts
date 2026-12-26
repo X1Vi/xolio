@@ -1,6 +1,7 @@
 import {
   buildBookIndex,
   buildDocIndex,
+  buildPdfDocIndex,
   getIndex,
   getIndexes,
   invalidateIndex,
@@ -32,7 +33,7 @@ import {
   type IndexSummary,
   type MemoryItem,
 } from "./types";
-import { newId, throwIfAborted } from "./util";
+import { errorMessage, newId, throwIfAborted } from "./util";
 
 export async function resolveIndexes(sourceIds?: readonly string[]): Promise<DocumentIndex[]> {
   if (sourceIds !== undefined) return getIndexes(sourceIds);
@@ -98,6 +99,53 @@ export async function addContextDoc(
   }
 }
 
+function isAbortError(cause: unknown): boolean {
+  return (
+    (cause instanceof Error || cause instanceof DOMException) && cause.name === "AbortError"
+  );
+}
+
+async function addPdfContextDocFile(
+  file: File,
+  options: {
+    readonly onProgress?: (progress: IndexProgress) => void;
+    readonly signal?: AbortSignal;
+  } = {},
+): Promise<AddDocResult> {
+  if (file.size > INDEX_LIMITS.maxPdfBytes) {
+    throw new Error(
+      `"${file.name}" is too large to index safely. Keep PDF context files under ${Math.round(INDEX_LIMITS.maxPdfBytes / 1_000_000)} MB.`,
+    );
+  }
+  throwIfAborted(options.signal);
+  const data = await file.arrayBuffer();
+  throwIfAborted(options.signal);
+  const id = newId("doc");
+  const name = file.name.trim() === "" ? "document.pdf" : file.name.trim();
+  let result;
+  try {
+    result = await buildPdfDocIndex(id, name, data, options);
+  } catch (cause) {
+    if (isAbortError(cause)) throw cause;
+    throw new Error(`Could not index “${name}” as a PDF: ${errorMessage(cause)}`, { cause });
+  }
+  const doc: ContextDoc = {
+    id,
+    name,
+    text: result.text,
+    addedAt: Date.now(),
+    format: "pdf",
+    data,
+  };
+  try {
+    await putDoc(doc);
+  } catch (cause) {
+    await removeIndex(id);
+    throw cause;
+  }
+  return { doc, index: result.index };
+}
+
 export async function addContextDocFile(
   file: File,
   options: {
@@ -105,9 +153,12 @@ export async function addContextDocFile(
     readonly signal?: AbortSignal;
   } = {},
 ): Promise<AddDocResult> {
+  if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
+    return addPdfContextDocFile(file, options);
+  }
   if (file.size > INDEX_LIMITS.maxDocChars * 2) {
     throw new Error(
-      `"${file.name}" is too large to index safely. Keep markdown/text context files under ~${Math.round(INDEX_LIMITS.maxDocChars / 500_000) / 2} MB or split them.`,
+      `"${file.name}" is too large to index safely. Keep markdown/text context files under ~${Math.round((INDEX_LIMITS.maxDocChars * 2) / 1_000_000)} MB or split them.`,
     );
   }
   const text = await file.text();

@@ -39,7 +39,7 @@ export function ContextReader(props: ContextReaderProps) {
   const title = book !== undefined ? book.name : doc.name;
   const info =
     doc !== undefined
-      ? `${doc.text.length.toLocaleString()} characters`
+      ? `${doc.format === "pdf" ? "PDF · " : ""}${doc.text.length.toLocaleString()} characters`
       : book.format === "markdown"
         ? `${book.text.length.toLocaleString()} characters`
         : `${book.format.toUpperCase()} book`;

@@ -109,6 +109,10 @@ export interface ContextDoc {
   readonly name: string;
   readonly text: string;
   readonly addedAt: number;
+  /** Source format; older docs without this field are Markdown/text. */
+  readonly format?: BookFormat;
+  /** Original PDF bytes, kept in IndexedDB so page-aware re-indexing works. */
+  readonly data?: ArrayBuffer;
 }
 
 export type EngineKind = "native" | "meko";
@@ -334,6 +338,8 @@ export const INDEX_LIMITS = {
   maxCharsPerSource: 2_500_000,
   /** Maximum raw markdown/txt context doc size accepted. */
   maxDocChars: 2_000_000,
+  /** Maximum uploaded PDF context file size accepted. */
+  maxPdfBytes: 100_000_000,
   /** Chunk target/limit in characters. */
   chunkTarget: 900,
   chunkMax: 1200,

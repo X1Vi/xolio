@@ -243,7 +243,14 @@ export function buildLabFileData(input: {
     chats: [...input.chats],
     memories: [...input.memories],
     sources: [...input.sources],
-    docs: [...input.docs],
+    // PDF bytes stay in IndexedDB; the Desktop snapshot keeps readable text only.
+    docs: input.docs.map((doc) => ({
+      id: doc.id,
+      name: doc.name,
+      text: doc.text,
+      addedAt: doc.addedAt,
+      ...(doc.format !== undefined ? { format: doc.format } : {}),
+    })),
   };
 }
 
