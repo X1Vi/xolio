@@ -13,11 +13,24 @@ import {
   X,
 } from "./icons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { runAgents, type AgentMode } from "../context/agents";
+import { runAgents, verifyAnswer, type AgentMode } from "../context/agents";
 import { XOLIO_LAB_FILE, type ChatRecord, writeDesktopFile } from "../context/desktopStore";
 import { addContextDoc, createEngine } from "../context/service";
-import { auditCitations, auditQuotes, formatTokens, formatUsd } from "../context/trace";
-import type { ChatTurn, EngineKind, RetrievedPassage, TraceStep } from "../context/types";
+import {
+  auditCitations,
+  auditQuotes,
+  formatTokens,
+  formatUsd,
+  sumTotals,
+  totalsFromSteps,
+} from "../context/trace";
+import type {
+  AgentReview,
+  ChatTurn,
+  EngineKind,
+  RetrievedPassage,
+  TraceStep,
+} from "../context/types";
 import { errorMessage } from "../context/util";
 import { supportsWebSearch } from "../ai/providers";
 import { validateConfig } from "../ai/settings";
@@ -84,6 +97,22 @@ function historyFromChat(chat: ChatRecord): readonly ChatTurn[] {
   ].slice(-6);
 }
 
+function reviewBadgeLabel(review: AgentReview): string {
+  const issueCount = review.issues.length;
+  if (review.revised) {
+    return issueCount > 0
+      ? `Revised after review · ${issueCount} issue${issueCount === 1 ? "" : "s"} fixed`
+      : "Revised after review";
+  }
+  if (issueCount > 0) {
+    return `Reviewed · ${issueCount} issue${issueCount === 1 ? "" : "s"} flagged`;
+  }
+  if (review.missing.length > 0) {
+    return `Reviewed · ${review.missing.length} missing point${review.missing.length === 1 ? "" : "s"}`;
+  }
+  return "Reviewed · no issues found";
+}
+
 function researchQueriesFromSteps(steps: readonly TraceStep[]): readonly string[] {
   const seen = new Set<string>();
   const queries: string[] = [];
@@ -131,6 +160,7 @@ export function AskPanel(props: LabPanelProps) {
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [streamingAnswer, setStreamingAnswer] = useState("");
   const [slowHint, setSlowHint] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [generatingRecommendations, setGeneratingRecommendations] = useState(false);
   const [savingMarkdown, setSavingMarkdown] = useState(false);
   const [liveLog, setLiveLog] = useState<string[]>([]);
@@ -245,7 +275,7 @@ export function AskPanel(props: LabPanelProps) {
   );
 
   const handleRun = useCallback(
-    async (questionOverride?: string): Promise<void> => {
+    async (questionOverride?: string, modeOverride?: AgentMode): Promise<void> => {
       const asked = (questionOverride ?? question).trim();
       if (asked === "") {
         notify("Type a question first.", "error");
@@ -268,6 +298,7 @@ export function AskPanel(props: LabPanelProps) {
         return;
       }
       const history = historyRef.current.slice(-6);
+      const runMode = modeOverride ?? mode;
       setQuestion("");
       setPendingQuestion(asked);
       setStreamingAnswer("");
@@ -293,7 +324,7 @@ export function AskPanel(props: LabPanelProps) {
         );
         const outcome = await runAgents({
           question: asked,
-          mode,
+          mode: runMode,
           engine,
           aiConfig: aiForRequests,
           sessionId: runSessionId,
@@ -314,7 +345,7 @@ export function AskPanel(props: LabPanelProps) {
           id: `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
           createdAt: Date.now(),
           sessionId: runSessionId,
-          mode,
+          mode: runMode,
           useMemory: false,
           sourceIds: summaries.map((summary) => summary.sourceId),
           clusterIds: runClusters.map((cluster) => cluster.id),
@@ -374,6 +405,55 @@ export function AskPanel(props: LabPanelProps) {
       webSearchAvailable,
     ],
   );
+
+  const verifyCurrentAnswer = useCallback(async (): Promise<void> => {
+    if (activeChat === null || verifying) return;
+    if (configIssue !== null) {
+      setErrorTone("error");
+      setError(configIssue);
+      return;
+    }
+    setVerifying(true);
+    setError(null);
+    setErrorTone("error");
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const result = await verifyAnswer({
+        question: activeChat.question,
+        answer: activeChat.answer,
+        passages: activeChat.passages,
+        engine: activeChat.engine,
+        aiConfig: aiForRequests,
+        signal: controller.signal,
+      });
+      const updated: ChatRecord = {
+        ...activeChat,
+        exam: result.exam,
+        review: result.review,
+        steps: [...activeChat.steps, result.step],
+        totals: sumTotals([activeChat.totals, totalsFromSteps([result.step])]),
+      };
+      updateChat(updated);
+      notify(
+        result.review.issues.length > 0
+          ? `Review found ${result.review.issues.length} issue${result.review.issues.length === 1 ? "" : "s"}.`
+          : "Review complete — no issues found.",
+        result.review.issues.length > 0 ? "info" : "success",
+      );
+    } catch (cause) {
+      if (isAbortError(cause)) {
+        setErrorTone("info");
+        setError("Verification cancelled.");
+      } else {
+        setErrorTone("error");
+        setError(errorMessage(cause, "Could not verify the answer."));
+      }
+    } finally {
+      setVerifying(false);
+      abortRef.current = null;
+    }
+  }, [activeChat, aiForRequests, configIssue, notify, updateChat, verifying]);
 
   const makeRecommendations = useCallback(async (): Promise<void> => {
     if (activeChat === null) {
@@ -461,8 +541,7 @@ export function AskPanel(props: LabPanelProps) {
   const citedPassages =
     activeChat !== null ? citedPassageList(activeChat.answer, activeChat.passages) : [];
   const deepMode = activeChat?.mode === "deep";
-  const researchQueries =
-    activeChat !== null ? researchQueriesFromSteps(activeChat.steps) : [];
+  const researchQueries = activeChat !== null ? researchQueriesFromSteps(activeChat.steps) : [];
   const quoteAudit =
     activeChat !== null
       ? (activeChat.quoteAudit ??
@@ -709,7 +788,9 @@ export function AskPanel(props: LabPanelProps) {
                 <div className="lab-chat-bubble lab-chat-bubble-assistant">
                   <div className="lab-chat-bubble-head">
                     <div className="lab-chat-working">
-                      <strong>{streamingAnswer !== "" ? "Writing answer" : "Agents are working"}</strong>
+                      <strong>
+                        {streamingAnswer !== "" ? "Writing answer" : "Agents are working"}
+                      </strong>
                       <Loader2 size={15} className="lab-spin" />
                     </div>
                     <button
@@ -760,6 +841,39 @@ export function AskPanel(props: LabPanelProps) {
                       <button type="button" className="lab-btn lab-btn-small" onClick={copyAnswer}>
                         <Copy size={13} /> Copy
                       </button>
+                      {activeChat.mode === "researcher" && (
+                        <button
+                          type="button"
+                          className="lab-btn lab-btn-small"
+                          disabled={running || configIssue !== null}
+                          onClick={() => {
+                            void handleRun(activeChat.question, "tutor");
+                          }}
+                        >
+                          <Sparkles size={13} /> Turn into answer
+                        </button>
+                      )}
+                      {activeChat.mode !== "examiner" && activeChat.answer.trim() !== "" && (
+                        <button
+                          type="button"
+                          className="lab-btn lab-btn-small"
+                          disabled={running || verifying || configIssue !== null}
+                          onClick={() => {
+                            void verifyCurrentAnswer();
+                          }}
+                        >
+                          {verifying ? (
+                            <Loader2 size={13} className="lab-spin" />
+                          ) : (
+                            <Info size={13} />
+                          )}
+                          {verifying
+                            ? "Verifying…"
+                            : activeChat.review !== undefined
+                              ? "Re-verify"
+                              : "Verify"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="lab-btn lab-btn-small"
@@ -795,6 +909,17 @@ export function AskPanel(props: LabPanelProps) {
                     text={activeChat.answer !== "" ? activeChat.answer : "(no answer text)"}
                     className="lab-chat-markdown ai-answer lab-markdown"
                   />
+                  {activeChat.review !== undefined && (
+                    <div
+                      className={`lab-review-badge ${
+                        activeChat.review.issues.length > 0 && !activeChat.review.revised
+                          ? "is-warn"
+                          : "is-ok"
+                      }`}
+                    >
+                      {reviewBadgeLabel(activeChat.review)}
+                    </div>
+                  )}
                   {citedPassages.length > 0 && (
                     <div className="lab-chat-sources" aria-label="Sources used">
                       <span className="lab-chat-sources-title">Sources</span>
@@ -802,9 +927,7 @@ export function AskPanel(props: LabPanelProps) {
                         {citedPassages.map(({ number, passage }) => (
                           <li key={number}>
                             <span className="lab-chat-source-num">[{number}]</span>{" "}
-                            <span className="lab-chat-source-title">
-                              {passage.ref.sourceTitle}
-                            </span>{" "}
+                            <span className="lab-chat-source-title">{passage.ref.sourceTitle}</span>{" "}
                             <span className="lab-muted lab-small">{passage.ref.label}</span>
                           </li>
                         ))}
@@ -813,7 +936,9 @@ export function AskPanel(props: LabPanelProps) {
                   )}
                   {(examVisible || evidenceVisible || (deepMode && researchQueries.length > 0)) && (
                     <details className="lab-chat-details">
-                      <summary>{deepMode ? "Research dossier & trail" : "Review & evidence"}</summary>
+                      <summary>
+                        {deepMode ? "Research dossier & trail" : "Review & evidence"}
+                      </summary>
                       {examVisible && (
                         <>
                           <h4>Examiner review</h4>
@@ -837,7 +962,10 @@ export function AskPanel(props: LabPanelProps) {
                           <p className="lab-muted lab-small">
                             {activeChat.passages.length} passage
                             {activeChat.passages.length === 1 ? "" : "s"} examined across{" "}
-                            {new Set(activeChat.passages.map((passage) => passage.ref.sourceId)).size}{" "}
+                            {
+                              new Set(activeChat.passages.map((passage) => passage.ref.sourceId))
+                                .size
+                            }{" "}
                             source
                             {new Set(activeChat.passages.map((passage) => passage.ref.sourceId))
                               .size === 1

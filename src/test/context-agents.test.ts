@@ -1,16 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../context/llm", () => ({ callLlm: vi.fn() }));
+vi.mock("../context/llm", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../context/llm")>();
+  return { ...actual, callLlm: vi.fn() };
+});
 
-import { runAgents } from "../context/agents";
+import { formatReviewMarkdown, parseAgentReview, runAgents, verifyAnswer } from "../context/agents";
 import { callLlm } from "../context/llm";
 import type { AiConfig } from "../ai/types";
-import type {
-  ContextEngine,
-  MemoryItem,
-  RetrievedPassage,
-  SourceRef,
-} from "../context/types";
+import type { ContextEngine, MemoryItem, RetrievedPassage, SourceRef } from "../context/types";
 import type { LlmCallOptions } from "../context/llm";
 
 const aiConfig: AiConfig = {
@@ -86,7 +84,9 @@ function callsByRole(role: "Tutor" | "Researcher" | "Examiner"): LlmCallOptions[
       const system = options.system ?? "";
       if (role === "Examiner") return system.includes("Examiner");
       if (role === "Tutor") return system.includes("Tutor") && !system.includes("Examiner");
-      return system.includes("Researcher") && !system.includes("Tutor") && !system.includes("Examiner");
+      return (
+        system.includes("Researcher") && !system.includes("Tutor") && !system.includes("Examiner")
+      );
     });
 }
 
@@ -113,7 +113,7 @@ beforeEach(() => {
 });
 
 describe("agent pipeline reliability and retrieval tuning", () => {
-  it("retrieves fresh passages for every stage without diluting the Tutor query", async () => {
+  it("shares one evidence pack across Researcher, Tutor, and Examiner", async () => {
     const calls: RetrieveCall[] = [];
     const result = await runAgents({
       question: "Why does speed matter?",
@@ -124,21 +124,11 @@ describe("agent pipeline reliability and retrieval tuning", () => {
       useMemory: false,
     });
 
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       query: "Why does speed matter?",
-      limit: 6,
-      maxChars: 5200,
-    });
-    expect(calls[1]).toMatchObject({
-      query: "Why does speed matter?",
-      limit: 6,
-      maxChars: 5600,
-    });
-    expect(calls[2]).toMatchObject({
-      query: "Why does speed matter?",
-      limit: 4,
-      maxChars: 3200,
+      limit: 8,
+      maxChars: 7200,
     });
     expect(result.passages).toHaveLength(1);
 
@@ -146,6 +136,18 @@ describe("agent pipeline reliability and retrieval tuning", () => {
     expect(tutorCall?.prompt).toContain("Speed is the essence of successful military action.");
     expect(tutorCall?.prompt).toContain("RESEARCH NOTES");
     expect(tutorCall?.prompt).toContain("lightning offensive");
+
+    const examinerCall = callsByRole("Examiner")[0];
+    expect(examinerCall?.prompt).toContain("Speed is the essence of successful military action.");
+    expect(examinerCall?.prompt).toContain("TUTOR ANSWER TO REVIEW:\nSpeed wins [1].");
+    expect(examinerCall?.prompt).toContain("QUOTE CHECK");
+    expect(result.review).toMatchObject({
+      issues: [],
+      missing: [],
+      corrections: [],
+      revised: false,
+    });
+    expect(result.exam).toContain("Review");
   });
 
   it("answers directly with fresh passages and never mixes in stale memory", async () => {
@@ -317,5 +319,311 @@ describe("agent pipeline reliability and retrieval tuning", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(calls).toHaveLength(0);
     expect(mockedCallLlm).not.toHaveBeenCalled();
+  });
+
+  it("runs one gap search and shares the expanded evidence pack", async () => {
+    mockedCallLlm.mockImplementation((options) => {
+      const system = options.system ?? "";
+      const text = system.includes("Examiner")
+        ? JSON.stringify({ summary: "Looks sound.", issues: [], missing: [], corrections: [] })
+        : system.includes("Tutor")
+          ? "Speed wins [1] [2]."
+          : "**Findings**\n- Speed matters [1].\n\n**Gaps / uncertainty**\n- The passages do not explain the 30-day rule.";
+      return Promise.resolve({
+        text,
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        costUsd: null,
+        latencyMs: 2,
+        model: "test-model",
+        provider: "test-provider",
+      });
+    });
+    const retrieved: string[] = [];
+    const gapPassage: RetrievedPassage = {
+      text: "Gap passage: debts are forgiven after thirty days.",
+      ref: { ...ref, chapter: 2, chapterTitle: "Chapter Two", label: "Ch. 2" },
+      score: 1,
+      sourceId: "src:test",
+      chunkId: "gap-1",
+    };
+    const engine: ContextEngine = {
+      kind: "native",
+      retrieve: (query) => {
+        retrieved.push(query);
+        return Promise.resolve(query.includes("30-day") ? [gapPassage] : [...passages]);
+      },
+      remember: (item) =>
+        Promise.resolve({ ...item, id: "mem_written", createdAt: 1, engine: "native" }),
+      recall: () => Promise.resolve([]),
+      list: () => Promise.resolve([]),
+      forget: () => Promise.resolve(),
+    };
+
+    const result = await runAgents({
+      question: "Why does speed matter?",
+      mode: "team",
+      engine,
+      aiConfig,
+      sessionId: "session-gaps",
+      useMemory: false,
+    });
+
+    expect(retrieved).toHaveLength(2);
+    expect(retrieved[0]).toBe("Why does speed matter?");
+    expect(retrieved[1]).toContain("Why does speed matter?");
+    expect(retrieved[1]).toContain("30-day rule");
+    const tutorCall = callsByRole("Tutor")[0];
+    expect(tutorCall?.prompt).toContain("[1] Test Book — Ch. 1");
+    expect(tutorCall?.prompt).toContain("[2] Test Book — Ch. 2");
+    expect(tutorCall?.prompt).toContain("Gap passage: debts are forgiven");
+    const examinerCall = callsByRole("Examiner")[0];
+    expect(examinerCall?.prompt).toContain("[2] Test Book — Ch. 2");
+    expect(result.passages.map((item) => item.chunkId ?? item.ref.label)).toEqual([
+      "Ch. 1",
+      "gap-1",
+    ]);
+    expect(result.review?.revised).toBe(false);
+  });
+
+  it("auto-revises once when the Examiner flags issues", async () => {
+    mockedCallLlm.mockImplementation((options) => {
+      const system = options.system ?? "";
+      let text: string;
+      if (system.includes("Examiner")) {
+        text = JSON.stringify({
+          summary: "One unsupported claim.",
+          issues: ["Claim X is unsupported."],
+          missing: ["Mention Y."],
+          corrections: ["Remove claim X."],
+        });
+      } else if (system.includes("revising your previous answer")) {
+        text = "Revised answer [1].";
+      } else if (system.includes("Tutor")) {
+        text = "Initial answer [1].";
+      } else {
+        text = "**Findings**\n- Speed matters [1].\n\n**Gaps / uncertainty**\n- None";
+      }
+      return Promise.resolve({
+        text,
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        costUsd: null,
+        latencyMs: 2,
+        model: "test-model",
+        provider: "test-provider",
+      });
+    });
+    const calls: RetrieveCall[] = [];
+    const result = await runAgents({
+      question: "Why does speed matter?",
+      mode: "team",
+      engine: recordingEngine(calls),
+      aiConfig,
+      sessionId: "session-revise",
+      useMemory: false,
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(mockedCallLlm).toHaveBeenCalledTimes(4);
+    const revisionCall = mockedCallLlm.mock.calls
+      .map(([options]) => options)
+      .find((options) => (options.system ?? "").includes("revising your previous answer"));
+    expect(revisionCall?.prompt).toContain("PREVIOUS ANSWER:\nInitial answer [1].");
+    expect(revisionCall?.prompt).toContain("REVIEW NOTES:");
+    expect(revisionCall?.prompt).toContain("Remove claim X.");
+    expect(result.answer).toBe("Revised answer [1].");
+    expect(result.review).toMatchObject({
+      summary: "One unsupported claim.",
+      issues: ["Claim X is unsupported."],
+      missing: ["Mention Y."],
+      corrections: ["Remove claim X."],
+      revised: true,
+    });
+    expect(result.exam).toContain("**Issues**");
+    expect(result.exam).toContain("Remove claim X.");
+    expect(result.steps.map((step) => step.action)).toEqual([
+      "retrieve",
+      "research",
+      "answer",
+      "examine",
+      "revise",
+    ]);
+  });
+
+  it("skips revision when the Examiner finds no issues", async () => {
+    mockedCallLlm.mockImplementation((options) => {
+      const system = options.system ?? "";
+      const text = system.includes("Examiner")
+        ? JSON.stringify({ summary: "Looks accurate.", issues: [], missing: [], corrections: [] })
+        : system.includes("Tutor")
+          ? "Initial answer [1]."
+          : "**Findings**\n- Speed matters [1].\n\n**Gaps / uncertainty**\n- None";
+      return Promise.resolve({
+        text,
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        costUsd: null,
+        latencyMs: 2,
+        model: "test-model",
+        provider: "test-provider",
+      });
+    });
+    const result = await runAgents({
+      question: "Why does speed matter?",
+      mode: "team",
+      engine: recordingEngine([]),
+      aiConfig,
+      sessionId: "session-clean",
+      useMemory: false,
+    });
+
+    expect(mockedCallLlm).toHaveBeenCalledTimes(3);
+    expect(result.answer).toBe("Initial answer [1].");
+    expect(result.review?.revised).toBe(false);
+    expect(result.steps.some((step) => step.action === "revise")).toBe(false);
+  });
+
+  it("gives Researcher-only and Examiner-only modes clear, targeted prompts", async () => {
+    mockedCallLlm.mockImplementation((options) => {
+      const system = options.system ?? "";
+      const text = system.includes("Examiner")
+        ? "Review of the previous answer."
+        : "**Findings**\n- Speed matters [1].\n\n**Gaps / uncertainty**\n- None";
+      return Promise.resolve({
+        text,
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        costUsd: null,
+        latencyMs: 2,
+        model: "test-model",
+        provider: "test-provider",
+      });
+    });
+
+    const brief = await runAgents({
+      question: "Why does speed matter?",
+      mode: "researcher",
+      engine: recordingEngine([]),
+      aiConfig,
+      sessionId: "session-researcher",
+      useMemory: false,
+    });
+    const researcherCall = callsByRole("Researcher")[0];
+    expect(researcherCall?.system).toContain("structured evidence brief");
+    expect(researcherCall?.prompt).toContain("Produce the structured evidence brief");
+    expect(brief.answer).toContain("**Findings**");
+
+    mockedCallLlm.mockClear();
+    await runAgents({
+      question: "Review my previous answer.",
+      mode: "examiner",
+      engine: recordingEngine([]),
+      aiConfig,
+      sessionId: "session-examiner",
+      useMemory: false,
+      history: [
+        { role: "user", content: "Why does speed matter?" },
+        { role: "assistant", content: "Old answer [1]." },
+      ],
+    });
+    const examinerCall = callsByRole("Examiner")[0];
+    expect(examinerCall?.prompt).toContain("PREVIOUS ANSWER TO REVIEW:\nOld answer [1].");
+    expect(examinerCall?.system).toContain("PREVIOUS ANSWER TO REVIEW");
+
+    mockedCallLlm.mockClear();
+    await runAgents({
+      question: "Quiz me on speed.",
+      mode: "examiner",
+      engine: recordingEngine([]),
+      aiConfig,
+      sessionId: "session-quiz",
+      useMemory: false,
+    });
+    const quizCall = callsByRole("Examiner")[0];
+    expect(quizCall?.prompt).not.toContain("PREVIOUS ANSWER TO REVIEW:");
+    expect(quizCall?.system).toContain("quiz");
+  });
+
+  it("verifies an existing answer on demand against its own passages", async () => {
+    mockedCallLlm.mockImplementation(() =>
+      Promise.resolve({
+        text: JSON.stringify({
+          summary: "One claim needs a citation.",
+          issues: ["The second sentence is unsupported."],
+          missing: [],
+          corrections: ["Cite [1] or remove the sentence."],
+        }),
+        inputTokens: 12,
+        outputTokens: 6,
+        cacheReadTokens: 0,
+        costUsd: null,
+        latencyMs: 3,
+        model: "test-model",
+        provider: "test-provider",
+      }),
+    );
+
+    const result = await verifyAnswer({
+      question: "Why does speed matter?",
+      answer: "Speed wins [1]. It always works.",
+      passages,
+      engine: "native",
+      aiConfig,
+    });
+
+    const call = mockedCallLlm.mock.calls[0]?.[0];
+    expect(call?.system).toContain("Examiner");
+    expect(call?.prompt).toContain("SOURCE PASSAGES:\n[1] Test Book — Ch. 1");
+    expect(call?.prompt).toContain("TUTOR ANSWER TO REVIEW:\nSpeed wins [1]. It always works.");
+    expect(call?.prompt).toContain("QUOTE CHECK");
+    expect(result.review).toMatchObject({
+      summary: "One claim needs a citation.",
+      issues: ["The second sentence is unsupported."],
+      corrections: ["Cite [1] or remove the sentence."],
+      revised: false,
+    });
+    expect(result.exam).toContain("**Issues**");
+    expect(result.step).toMatchObject({
+      agent: "examiner",
+      action: "examine",
+      engine: "native",
+      usedInAnswer: false,
+    });
+    expect(result.step.refs).toHaveLength(1);
+  });
+
+  it("parses structured reviews from JSON, fences, or plain text", () => {
+    expect(
+      parseAgentReview(
+        '```json\n{"summary":"Good.","issues":["A"],"missing":["B"],"corrections":["C"]}\n```',
+      ),
+    ).toEqual({
+      summary: "Good.",
+      issues: ["A"],
+      missing: ["B"],
+      corrections: ["C"],
+      revised: false,
+    });
+    expect(parseAgentReview("Plain review text.")).toEqual({
+      summary: "Plain review text.",
+      issues: [],
+      missing: [],
+      corrections: [],
+      revised: false,
+    });
+    expect(
+      formatReviewMarkdown({
+        summary: "Good.",
+        issues: ["A"],
+        missing: ["B"],
+        corrections: ["C"],
+        revised: false,
+      }),
+    ).toContain("**Suggested corrections**\n- C");
   });
 });

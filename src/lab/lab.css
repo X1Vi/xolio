@@ -4269,6 +4269,31 @@
   white-space: pre;
 }
 
+.lab-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.6rem;
+  padding: 0.22rem 0.55rem;
+  border: 1px solid var(--lab-border);
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.lab-review-badge.is-ok {
+  border-color: var(--lab-ok-border);
+  background: var(--lab-ok-bg);
+  color: var(--lab-ok-text);
+}
+
+.lab-review-badge.is-warn {
+  border-color: var(--lab-warn-border);
+  background: var(--lab-warn-bg);
+  color: var(--lab-warn-text);
+}
+
 .lab-research-queries {
   display: grid;
   gap: 0.25rem;

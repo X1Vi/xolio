@@ -1,16 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../context/llm", () => ({ callLlm: vi.fn() }));
+vi.mock("../context/llm", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../context/llm")>();
+  return { ...actual, callLlm: vi.fn() };
+});
 
 import { runAgents } from "../context/agents";
 import { callLlm } from "../context/llm";
 import type { AiConfig } from "../ai/types";
-import type {
-  ContextEngine,
-  MemoryItem,
-  RetrievedPassage,
-  SourceRef,
-} from "../context/types";
+import type { ContextEngine, MemoryItem, RetrievedPassage, SourceRef } from "../context/types";
 
 const aiConfig: AiConfig = {
   providerId: "deepseek",

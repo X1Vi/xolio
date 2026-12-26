@@ -241,10 +241,21 @@ export interface QuoteAudit {
   readonly unverified: number;
 }
 
+export interface AgentReview {
+  readonly summary: string;
+  readonly issues: readonly string[];
+  readonly missing: readonly string[];
+  readonly corrections: readonly string[];
+  /** True when the answer was rewritten after this review. */
+  readonly revised: boolean;
+}
+
 export interface AgentRunResult {
   readonly question: string;
   readonly answer: string;
   readonly exam?: string;
+  /** Structured Examiner verdict when the answer was reviewed. */
+  readonly review?: AgentReview;
   readonly evidence: string;
   readonly passages: readonly RetrievedPassage[];
   readonly steps: readonly TraceStep[];
