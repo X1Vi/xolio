@@ -113,9 +113,7 @@ export async function buildPdfDocIndex(
   const result = await buildIndexFromPdfDoc(docId, name, data, options);
   throwIfAborted(options.signal);
   if (result.text.trim() === "") {
-    throw new Error(
-      "No extractable text was found in that PDF — it may be a scanned image PDF.",
-    );
+    throw new Error("No extractable text was found in that PDF — it may be a scanned image PDF.");
   }
   await saveIndex(result.index);
   rememberIndex(result.index);
@@ -148,4 +146,11 @@ export function saveActiveSourceIds(ids: readonly string[] | null): void {
   } catch {
     // storage unavailable
   }
+}
+
+/** Make sure a newly added source is included in retrieval. */
+export function ensureSourceActive(sourceId: string): void {
+  const active = loadActiveSourceIds();
+  if (active === null || active.includes(sourceId)) return;
+  saveActiveSourceIds([...active, sourceId]);
 }

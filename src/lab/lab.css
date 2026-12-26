@@ -4294,6 +4294,10 @@
   color: var(--lab-warn-text);
 }
 
+.lab-link-field {
+  flex: 1 1 22rem;
+}
+
 .lab-research-queries {
   display: grid;
   gap: 0.25rem;

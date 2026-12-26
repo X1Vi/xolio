@@ -113,6 +113,8 @@ export interface ContextDoc {
   readonly format?: BookFormat;
   /** Original PDF bytes, kept in IndexedDB so page-aware re-indexing works. */
   readonly data?: ArrayBuffer;
+  /** Original link when this doc was fetched from a URL. */
+  readonly url?: string;
 }
 
 export type EngineKind = "native" | "meko";

@@ -15,7 +15,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgents, verifyAnswer, type AgentMode } from "../context/agents";
 import { XOLIO_LAB_FILE, type ChatRecord, writeDesktopFile } from "../context/desktopStore";
-import { addContextDoc, createEngine } from "../context/service";
+import { ensureSourceActive } from "../context/indexes";
+import { addContextDoc, createEngine, fetchLinkContextDoc } from "../context/service";
+import { listDocs } from "../context/store";
 import {
   auditCitations,
   auditQuotes,
@@ -95,6 +97,20 @@ function historyFromChat(chat: ChatRecord): readonly ChatTurn[] {
     { role: "user" as const, content: chat.question },
     { role: "assistant" as const, content: chat.answer },
   ].slice(-6);
+}
+
+const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/gi;
+
+function extractUrls(text: string): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const cleaned = match[0].replace(/[.,;:!?)\]}]+$/g, "");
+    if (cleaned === "" || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    urls.push(cleaned);
+  }
+  return urls;
 }
 
 function reviewBadgeLabel(review: AgentReview): string {
@@ -315,6 +331,29 @@ export function AskPanel(props: LabPanelProps) {
       const controller = new AbortController();
       abortRef.current = controller;
       try {
+        const urls = extractUrls(asked);
+        let questionForRun = asked;
+        if (urls.length > 0) {
+          const existingDocs = await listDocs();
+          for (const url of urls) {
+            const existing = existingDocs.find((doc) => doc.url === url);
+            if (existing !== undefined) {
+              ensureSourceActive(existing.id);
+              continue;
+            }
+            setLiveLog((previous) => [...previous.slice(-40), `Fetching link: ${url}`]);
+            const result = await fetchLinkContextDoc(url, {
+              signal: controller.signal,
+              onProgress: (progress) => {
+                setLiveLog((previous) => [...previous.slice(-40), `${url}: ${progress.message}`]);
+              },
+            });
+            ensureSourceActive(result.index.sourceId);
+            await refreshSources();
+          }
+          questionForRun = asked.replace(URL_PATTERN, " ").replace(/\s+/g, " ").trim();
+          if (questionForRun === "") questionForRun = "Summarize the linked content.";
+        }
         const engine = createEngine({ ...contextConfig, engine: engineKind });
         const runSessionId = sessionId.trim() === "" ? "lab-session" : sessionId.trim();
         const conceptPrompts = runClusters.map((cluster) =>
@@ -323,7 +362,7 @@ export function AskPanel(props: LabPanelProps) {
             : `${cluster.name}: ${cluster.description.trim()}`,
         );
         const outcome = await runAgents({
-          question: asked,
+          question: questionForRun,
           mode: runMode,
           engine,
           aiConfig: aiForRequests,
@@ -342,6 +381,7 @@ export function AskPanel(props: LabPanelProps) {
         });
         const chat: ChatRecord = {
           ...outcome,
+          question: asked,
           id: `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
           createdAt: Date.now(),
           sessionId: runSessionId,
@@ -396,6 +436,7 @@ export function AskPanel(props: LabPanelProps) {
       mode,
       notify,
       question,
+      refreshSources,
       running,
       selectedClusterIds,
       sessionId,

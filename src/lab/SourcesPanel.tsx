@@ -24,6 +24,7 @@ import { deleteCluster, listDocs, putCluster } from "../context/store";
 import {
   addContextDoc,
   addContextDocFile,
+  fetchLinkContextDoc,
   indexLibraryBook,
   isPreparedForMeko,
   prepareSourceForMeko,
@@ -65,6 +66,7 @@ export function SourcesPanel(props: LabPanelProps) {
   const [openingSourceId, setOpeningSourceId] = useState<string | null>(null);
   const [docBusy, setDocBusy] = useState(false);
   const [docProgress, setDocProgress] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
   const [createMarkdownOpen, setCreateMarkdownOpen] = useState(false);
   const [newMarkdownName, setNewMarkdownName] = useState("");
   const [newMarkdownText, setNewMarkdownText] = useState("");
@@ -235,6 +237,41 @@ export function SourcesPanel(props: LabPanelProps) {
     },
     [docBusy, ensureActive, notify, refreshSources],
   );
+
+  const addLink = useCallback(async (): Promise<void> => {
+    const raw = linkUrl.trim();
+    if (raw === "" || docBusy) return;
+    const controller = new AbortController();
+    docController.current = controller;
+    setDocBusy(true);
+    setDocProgress("Fetching link…");
+    try {
+      const result = await fetchLinkContextDoc(raw, {
+        onProgress: (progress) => { setDocProgress(
+            `${progress.message}${
+              progress.fraction !== undefined
+                ? ` (${Math.round(progress.fraction * 100)}%)`
+                : ""
+            }`,
+          ); },
+        signal: controller.signal,
+      });
+      ensureActive(result.index.sourceId);
+      setLinkUrl("");
+      await refreshSources();
+      notify(
+        `Added “${result.index.title}” from link — ${result.index.chapters.length} chapters, ${result.index.chunks.length.toLocaleString()} passages.`,
+        "success",
+      );
+    } catch (cause) {
+      if (isAbortError(cause)) notify("Adding link cancelled.", "info");
+      else notify(errorMessage(cause, "Could not index that link."), "error");
+    } finally {
+      setDocBusy(false);
+      setDocProgress("");
+      docController.current = null;
+    }
+  }, [docBusy, ensureActive, linkUrl, notify, refreshSources]);
 
   const createMarkdown = useCallback(async (): Promise<void> => {
     const rawName = newMarkdownName.trim();
@@ -696,14 +733,14 @@ export function SourcesPanel(props: LabPanelProps) {
 
       <section className="lab-card">
         <h3>
-          <Upload size={17} /> Context documents (.md, .markdown, .txt, .pdf)
+          <Upload size={17} /> Context documents (.md, .markdown, .txt, .pdf) or links
         </h3>
         <p className="lab-muted">
           Add several separate documents as extra context sources for <code>/lab</code> — playbooks,
-          notes, book summaries, exported chapters, or PDFs. Markdown/text files are indexed by
-          heading; PDFs are extracted page by page with progress and a safety page cap. Each file
-          becomes its own indexed source; up to {formatChars(2_000_000)} characters per text file
-          for safety.
+          notes, book summaries, exported chapters, PDFs, or links to web pages and PDFs. Markdown
+          and text are indexed by heading; PDFs are extracted page by page with progress and a
+          safety page cap. Each file or link becomes its own indexed source; up to{" "}
+          {formatChars(2_000_000)} characters per text file for safety.
         </p>
         <div className="lab-row lab-row-wrap">
           <input
@@ -733,6 +770,35 @@ export function SourcesPanel(props: LabPanelProps) {
             onClick={() => { setCreateMarkdownOpen((open) => !open); }}
           >
             <FileText size={15} /> {createMarkdownOpen ? "Close editor" : "Create Markdown"}
+          </button>
+        </div>
+        <div className="lab-row lab-row-wrap">
+          <label className="lab-field lab-link-field">
+            <span className="lab-field-label">Add from link (web page, text, or PDF)</span>
+            <input
+              type="url"
+              value={linkUrl}
+              placeholder="https://example.com/article or https://example.com/paper.pdf"
+              disabled={docBusy}
+              onChange={(event) => { setLinkUrl(event.target.value); }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  if (!docBusy && linkUrl.trim() !== "") void addLink();
+                }
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="lab-btn lab-btn-primary"
+            disabled={docBusy || linkUrl.trim() === ""}
+            onClick={() => {
+              void addLink();
+            }}
+          >
+            {docBusy ? <Loader2 size={15} className="lab-spin" /> : <Upload size={15} />} Add
+            link
           </button>
         </div>
         {createMarkdownOpen && (

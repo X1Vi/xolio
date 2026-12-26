@@ -1,4 +1,5 @@
 import freeBooksJson from './data/free-books.json'
+import { handleLinkFetch } from './context/server/linkFetch'
 import { handleMekoProxy } from './context/server/mekoProxy'
 
 interface AssetsBinding {
@@ -62,6 +63,13 @@ export default {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/api/context/meko/')) {
       return (await handleMekoProxy(request, url)) ?? jsonError('Not found', 404)
+    }
+    if (url.pathname === '/api/context/link') {
+      try {
+        return await handleLinkFetch(request)
+      } catch {
+        return jsonError('Link fetch service unavailable', 502)
+      }
     }
     if (url.pathname === '/api/free-books/download') {
       try {

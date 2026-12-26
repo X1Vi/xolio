@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { handleLinkFetch } from './src/context/server/linkFetch';
 import { handleMekoProxy } from './src/context/server/mekoProxy';
 
 // Minimal Node HTTP shapes for the Vite middleware. Node's global types are
@@ -55,6 +56,39 @@ export default defineConfig({
           const res = rawRes as unknown as DevProxyResponse;
           void (async () => {
             const requestUrl = req.url ?? '';
+            if (requestUrl.startsWith('/api/context/link')) {
+              try {
+                const hostHeader = req.headers['host'];
+                const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader) ?? '127.0.0.1';
+                const url = new URL(requestUrl, `http://${host}`);
+                const headers = new Headers();
+                for (const [key, value] of Object.entries(req.headers)) {
+                  if (value === undefined) continue;
+                  if (Array.isArray(value)) {
+                    for (const item of value) headers.append(key, item);
+                  } else {
+                    headers.set(key, value);
+                  }
+                }
+                const response = await handleLinkFetch(
+                  new Request(url, { method: req.method ?? 'GET', headers }),
+                );
+                res.statusCode = response.status;
+                response.headers.forEach((value, key) => {
+                  res.setHeader(key, value);
+                });
+                res.end(new Uint8Array(await response.arrayBuffer()));
+              } catch {
+                res.statusCode = 502;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(
+                  new TextEncoder().encode(
+                    JSON.stringify({ error: { message: 'Link fetch service unavailable.' } }),
+                  ),
+                );
+              }
+              return;
+            }
             if (!requestUrl.startsWith('/api/context/meko/')) {
               next();
               return;
