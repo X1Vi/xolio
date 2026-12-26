@@ -4268,3 +4268,13 @@
   font-size: 0.84em;
   white-space: pre;
 }
+
+.lab-research-queries {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.35rem 0 0.5rem;
+  padding-left: 1.25rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}

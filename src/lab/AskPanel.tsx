@@ -33,10 +33,12 @@ const MODE_LABELS: Readonly<Record<AgentMode, string>> = {
   tutor: "Answer · direct",
   researcher: "Researcher only · evidence brief",
   examiner: "Examiner only · review & quiz",
+  deep: "Deep research",
 };
 
 const MODE_OPTIONS: readonly { readonly value: AgentMode; readonly label: string }[] = [
   { value: "tutor", label: "Answer · direct & concise" },
+  { value: "deep", label: "Deep research · plan → search → synthesize" },
   { value: "team", label: "3-agent team · research, answer & review" },
   { value: "researcher", label: "Researcher only · evidence brief" },
   { value: "examiner", label: "Examiner only · review & quiz" },
@@ -80,6 +82,21 @@ function historyFromChat(chat: ChatRecord): readonly ChatTurn[] {
     { role: "user" as const, content: chat.question },
     { role: "assistant" as const, content: chat.answer },
   ].slice(-6);
+}
+
+function researchQueriesFromSteps(steps: readonly TraceStep[]): readonly string[] {
+  const seen = new Set<string>();
+  const queries: string[] = [];
+  for (const step of steps) {
+    if (step.action !== "plan" && step.action !== "expand") continue;
+    for (const line of (step.text ?? "").split("\n")) {
+      const query = line.trim();
+      if (query === "" || query.startsWith("(") || seen.has(query)) continue;
+      seen.add(query);
+      queries.push(query);
+    }
+  }
+  return queries;
 }
 
 export function AskPanel(props: LabPanelProps) {
@@ -443,6 +460,9 @@ export function AskPanel(props: LabPanelProps) {
       : null;
   const citedPassages =
     activeChat !== null ? citedPassageList(activeChat.answer, activeChat.passages) : [];
+  const deepMode = activeChat?.mode === "deep";
+  const researchQueries =
+    activeChat !== null ? researchQueriesFromSteps(activeChat.steps) : [];
   const quoteAudit =
     activeChat !== null
       ? (activeChat.quoteAudit ??
@@ -458,7 +478,9 @@ export function AskPanel(props: LabPanelProps) {
         ? "Researcher brief"
         : activeChat.mode === "examiner"
           ? "Examiner review"
-          : "Answer";
+          : activeChat.mode === "deep"
+            ? "Research answer"
+            : "Answer";
   const evidenceVisible =
     activeChat !== null &&
     activeChat.evidence !== "" &&
@@ -789,9 +811,9 @@ export function AskPanel(props: LabPanelProps) {
                       </ol>
                     </div>
                   )}
-                  {(examVisible || evidenceVisible) && (
+                  {(examVisible || evidenceVisible || (deepMode && researchQueries.length > 0)) && (
                     <details className="lab-chat-details">
-                      <summary>Review &amp; evidence</summary>
+                      <summary>{deepMode ? "Research dossier & trail" : "Review & evidence"}</summary>
                       {examVisible && (
                         <>
                           <h4>Examiner review</h4>
@@ -800,8 +822,29 @@ export function AskPanel(props: LabPanelProps) {
                       )}
                       {evidenceVisible && (
                         <>
-                          <h4>Researcher evidence</h4>
+                          <h4>{deepMode ? "Research dossier" : "Researcher evidence"}</h4>
                           <MarkdownText text={activeChat.evidence} className="lab-markdown" />
+                        </>
+                      )}
+                      {deepMode && researchQueries.length > 0 && (
+                        <>
+                          <h4>Research trail</h4>
+                          <ol className="lab-research-queries">
+                            {researchQueries.map((query) => (
+                              <li key={query}>{query}</li>
+                            ))}
+                          </ol>
+                          <p className="lab-muted lab-small">
+                            {activeChat.passages.length} passage
+                            {activeChat.passages.length === 1 ? "" : "s"} examined across{" "}
+                            {new Set(activeChat.passages.map((passage) => passage.ref.sourceId)).size}{" "}
+                            source
+                            {new Set(activeChat.passages.map((passage) => passage.ref.sourceId))
+                              .size === 1
+                              ? ""
+                              : "s"}
+                            .
+                          </p>
                         </>
                       )}
                     </details>
@@ -1017,6 +1060,12 @@ export function AskPanel(props: LabPanelProps) {
                   </div>
                 </label>
               </div>
+              {mode === "deep" && (
+                <p className="lab-muted lab-small">
+                  Deep research plans sub-queries, searches each, drafts a cited dossier, then
+                  writes the answer. It runs several model calls — slower and costs more.
+                </p>
+              )}
             </details>
 
             <div className="lab-chat-composer">
@@ -1132,6 +1181,16 @@ export function AskPanel(props: LabPanelProps) {
                 <span>{formatUsd(activeChat.totals.costUsd)}</span>
                 <span>{formatMs(activeChat.totals.latencyMs)}</span>
               </div>
+              {deepMode && researchQueries.length > 0 && (
+                <section className="lab-detail-section">
+                  <h3>Research queries ({researchQueries.length})</h3>
+                  <ol className="lab-research-queries">
+                    {researchQueries.map((query) => (
+                      <li key={query}>{query}</li>
+                    ))}
+                  </ol>
+                </section>
+              )}
               {audit !== null && (
                 <section className="lab-detail-section">
                   <h3>Citation audit</h3>

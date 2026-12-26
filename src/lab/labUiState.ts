@@ -26,7 +26,13 @@ const LEGACY_SESSION_KEY = "xolio-lab-session";
 const STATE_VERSION = 2;
 
 function isAgentMode(value: unknown): value is AgentMode {
-  return value === "team" || value === "tutor" || value === "researcher" || value === "examiner";
+  return (
+    value === "team" ||
+    value === "tutor" ||
+    value === "researcher" ||
+    value === "examiner" ||
+    value === "deep"
+  );
 }
 
 function isEngineKind(value: unknown): value is EngineKind {

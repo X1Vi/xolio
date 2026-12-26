@@ -13,7 +13,7 @@ const HANDLE_STORE = "handles";
 const HANDLE_KEY = "desktop-folder";
 export const XOLIO_LAB_FILE = "xolio-lab.json";
 
-export type ChatMode = "team" | "tutor" | "researcher" | "examiner";
+export type ChatMode = "team" | "tutor" | "researcher" | "examiner" | "deep";
 
 export interface ChatRecord extends AgentRunResult {
   readonly id: string;

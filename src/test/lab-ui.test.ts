@@ -121,6 +121,13 @@ describe("Lab UI helpers", () => {
     window.localStorage.clear();
   });
 
+  it("persists the deep research mode", () => {
+    window.localStorage.clear();
+    saveLabUiState({ mode: "deep" });
+    expect(loadLabUiState().mode).toBe("deep");
+    window.localStorage.clear();
+  });
+
   it("creates a Markdown chat export with answer, evidence, and suggested questions", () => {
     const markdown = chatToMarkdown(chat);
     expect(markdown).toContain("# How do the systems work?");
