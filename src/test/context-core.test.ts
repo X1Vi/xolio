@@ -267,6 +267,35 @@ describe("native retrieval", () => {
     }
   });
 
+  it("does not merge adjacent chunks across section boundaries", () => {
+    const builder = new IndexBuilder({ ...baseMeta, maxChars: 100_000 });
+    builder.startChapter("Book");
+    builder.startSection("Alpha");
+    builder.addText("fortress alpha section explains the alpha fortress plan.");
+    builder.startSection("Beta");
+    builder.addText("fortress beta section explains the beta fortress plan.");
+    const index = builder.finish();
+    const results = retrieveFromIndexes([index], "fortress");
+    expect(results).toHaveLength(2);
+    const alpha = results.find((result) => result.ref.section === "Alpha");
+    expect(alpha?.text).toContain("alpha fortress");
+    expect(alpha?.text).not.toContain("beta fortress");
+  });
+
+  it("answers broad overview questions with chapter-spanning passages", () => {
+    const builder = new IndexBuilder({ ...baseMeta, maxChars: 100_000 });
+    builder.startChapter("Planning");
+    builder.addText("Planning chapter covers goals and preparation in detail.");
+    builder.startChapter("Execution");
+    builder.addText("Execution chapter covers running the process and reviewing it.");
+    const index = builder.finish();
+    const results = retrieveFromIndexes([index], "Summarize the key ideas in my sources");
+    expect(results.length).toBe(2);
+    expect(results.map((result) => result.ref.chapterTitle)).toEqual(["Planning", "Execution"]);
+    expect(results[0]?.text).toContain("Planning chapter");
+    expect(results[1]?.text).toContain("Execution chapter");
+  });
+
   it("builds and caches BM25 indexes by source and content hash", async () => {
     const index = await testIndex();
     const built = buildBm25(index);

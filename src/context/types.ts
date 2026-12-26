@@ -196,6 +196,11 @@ export interface ContextEngine {
   prepareSource?(index: DocumentIndex, onProgress?: (message: string) => void): Promise<void>;
 }
 
+export interface ChatTurn {
+  readonly role: "user" | "assistant";
+  readonly content: string;
+}
+
 export interface TraceStep {
   readonly id: string;
   readonly agent: AgentName;

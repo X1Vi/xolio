@@ -296,6 +296,75 @@ export interface InternalRetrieveOptions {
   readonly sourceIds?: readonly string[];
 }
 
+const BROAD_QUERY_PATTERN =
+  /\b(summar(?:y|ize|ise|izing|ising)|overview|main ideas?|key (?:ideas?|points?|takeaways?)|what(?:'s| is) (?:this|the|my) (?:book|document|source|file|guide|notes?|sources?|books?|documents?) about|outline|table of contents|tl;?dr)\b/i;
+
+/** Questions that ask for a broad overview rather than a specific fact. */
+export function isBroadQuery(query: string): boolean {
+  return BROAD_QUERY_PATTERN.test(query);
+}
+
+function sameSection(a: RetrievedPassage["ref"], b: RetrievedPassage["ref"]): boolean {
+  return (
+    a.sourceId === b.sourceId &&
+    a.chapter === b.chapter &&
+    a.section === b.section &&
+    a.page === b.page
+  );
+}
+
+/** Sample chapter openings across sources so overview questions see real coverage. */
+function buildOverviewPassages(
+  indexes: readonly DocumentIndex[],
+  limit: number,
+  maxChars: number,
+): RetrievedPassage[] {
+  const perSource = Math.max(1, Math.ceil(limit / Math.max(1, indexes.length)));
+  const picksBySource: DocumentIndex["chunks"][number][][] = [];
+  for (const index of indexes) {
+    const byId = new Map(index.chunks.map((chunk) => [chunk.id, chunk]));
+    const picks: DocumentIndex["chunks"][number][] = [];
+    const chapters = index.chapters;
+    const step = Math.max(1, Math.ceil(chapters.length / perSource));
+    for (let i = 0; i < chapters.length && picks.length < perSource; i += step) {
+      const chapter = chapters[i];
+      const firstChunkId = chapter?.sections.flatMap((section) => section.chunkIds)[0];
+      const chunk =
+        (firstChunkId !== undefined ? byId.get(firstChunkId) : undefined) ?? index.chunks[0];
+      if (chunk !== undefined) picks.push(chunk);
+    }
+    if (picks.length === 0 && index.chunks[0] !== undefined) picks.push(index.chunks[0]);
+    picksBySource.push(picks);
+  }
+  const passages: RetrievedPassage[] = [];
+  let usedChars = 0;
+  let round = 0;
+  while (passages.length < limit && usedChars < maxChars) {
+    let added = false;
+    for (const picks of picksBySource) {
+      const chunk = picks[round];
+      if (chunk === undefined) continue;
+      added = true;
+      const remaining = maxChars - usedChars;
+      if (remaining <= 80) break;
+      let text = chunk.text;
+      if (text.length > remaining) text = `${text.slice(0, remaining - 1).trimEnd()}…`;
+      usedChars += text.length;
+      passages.push({
+        text,
+        ref: chunk.ref,
+        score: 1,
+        sourceId: chunk.ref.sourceId,
+        chunkId: chunk.id,
+      });
+      if (passages.length >= limit || usedChars >= maxChars) break;
+    }
+    if (!added) break;
+    round += 1;
+  }
+  return passages;
+}
+
 /**
  * Rank passages across one or more indexes, merge adjacent chunks from the same
  * section, and cap the total text to a token-friendly budget.
@@ -310,6 +379,10 @@ export function retrieveFromIndexes(
   if (active.length === 0) return [];
   const maxChars = options.maxChars ?? INDEX_LIMITS.retrieveMaxChars;
   const limit = options.limit ?? INDEX_LIMITS.retrieveLimit;
+  if (isBroadQuery(query)) {
+    const overview = buildOverviewPassages(active, limit, maxChars);
+    if (overview.length > 0) return overview;
+  }
   const terms = expandQueryTerms(query, active);
   if (terms.length === 0) return [];
 
@@ -334,7 +407,9 @@ export function retrieveFromIndexes(
     const sourceId = chunk.ref.sourceId;
     const neighbor = drafts.find(
       (draft) =>
-        draft.sourceId === sourceId && (draft.lastPos === pos - 1 || draft.firstPos === pos + 1),
+        draft.sourceId === sourceId &&
+        sameSection(draft.ref, chunk.ref) &&
+        (draft.lastPos === pos - 1 || draft.firstPos === pos + 1),
     );
     const remaining = maxChars - usedChars;
     if (neighbor !== undefined) {
@@ -417,6 +492,7 @@ function mergeAdjacentDrafts(drafts: readonly Draft[]): Draft[] {
     const neighbor = merged.find(
       (entry) =>
         entry.sourceId === draft.sourceId &&
+        sameSection(entry.ref, draft.ref) &&
         (entry.lastPos === draft.firstPos - 1 || entry.firstPos === draft.lastPos + 1),
     );
     if (neighbor === undefined) {

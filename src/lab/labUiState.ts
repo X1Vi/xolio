@@ -18,6 +18,12 @@ export interface LabUiState {
 
 const STORAGE_KEY = "xolio-lab-ui";
 const LEGACY_SESSION_KEY = "xolio-lab-session";
+/**
+ * v2 changed the default answer mode from the 3-agent team to the single direct
+ * answer, and disabled shared agent memory in interactive chats. Stored v1
+ * choices are migrated once so existing users get the fixed defaults.
+ */
+const STATE_VERSION = 2;
 
 function isAgentMode(value: unknown): value is AgentMode {
   return value === "team" || value === "tutor" || value === "researcher" || value === "examiner";
@@ -49,6 +55,8 @@ export function createSessionId(): string {
 
 export function loadLabUiState(): LabUiState {
   const raw = readStored();
+  const currentVersion = typeof raw["version"] === "number" ? raw["version"] : 1;
+  const migrated = currentVersion >= STATE_VERSION;
   let sessionId = typeof raw["sessionId"] === "string" ? raw["sessionId"].trim() : "";
   if (sessionId === "") {
     try {
@@ -62,12 +70,10 @@ export function loadLabUiState(): LabUiState {
   if (sessionId === "") sessionId = createSessionId();
   return {
     lastChatId:
-      typeof raw["lastChatId"] === "string" && raw["lastChatId"] !== ""
-        ? raw["lastChatId"]
-        : null,
-    mode: isAgentMode(raw["mode"]) ? raw["mode"] : "team",
+      typeof raw["lastChatId"] === "string" && raw["lastChatId"] !== "" ? raw["lastChatId"] : null,
+    mode: migrated && isAgentMode(raw["mode"]) ? raw["mode"] : "tutor",
     engineOverride: isEngineKind(raw["engineOverride"]) ? raw["engineOverride"] : null,
-    useMemory: raw["useMemory"] !== false,
+    useMemory: migrated ? raw["useMemory"] === true : false,
     sessionId,
     lastTab: isLabTab(raw["lastTab"]) ? raw["lastTab"] : "sources",
     clusterIds: Array.isArray(raw["clusterIds"])
@@ -81,7 +87,10 @@ export function saveLabUiState(patch: Partial<LabUiState>): LabUiState {
   const next = { ...loadLabUiState(), ...patch };
   try {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...next, version: STATE_VERSION }),
+      );
     }
   } catch {
     // The current page session still keeps the new values in memory.

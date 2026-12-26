@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { generateText } from "ai";
+import { generateText, streamText } from "ai";
 import { callLlm } from "../context/llm";
 import type { AiConfig } from "../ai/types";
 
 vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
   generateText: vi.fn(),
+  streamText: vi.fn(),
 }));
 
 vi.mock("../ai/providers", async (importOriginal) => ({
@@ -75,9 +76,7 @@ describe("callLlm reliability", () => {
           options.abortSignal?.addEventListener(
             "abort",
             () => {
-              const error = new Error("The operation was aborted.");
-              error.name = "AbortError";
-              reject(error);
+              reject(new DOMException("The operation was aborted.", "AbortError"));
             },
             { once: true },
           );
@@ -119,5 +118,37 @@ describe("callLlm reliability", () => {
       callLlm({ config, prompt: "Hi", abortSignal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(generateText).not.toHaveBeenCalled();
+  });
+
+  it("streams cumulative text updates when onText is provided", async () => {
+    function* deltas() {
+      yield { type: "text-delta" as const, text: "Hello" };
+      yield { type: "text-delta" as const, text: " world" };
+    }
+    vi.mocked(streamText).mockReturnValue({
+      stream: deltas(),
+      text: Promise.resolve("Hello world"),
+      usage: Promise.resolve({
+        inputTokens: 7,
+        outputTokens: 3,
+        inputTokenDetails: { cacheReadTokens: 0 },
+      }),
+      finalStep: Promise.resolve({ providerMetadata: undefined }),
+      sources: Promise.resolve([]),
+    } as unknown as ReturnType<typeof streamText>);
+
+    const updates: string[] = [];
+    const result = await callLlm({
+      config,
+      prompt: "Hi",
+      timeoutMs: 5_000,
+      onText: (text) => updates.push(text),
+    });
+
+    expect(generateText).not.toHaveBeenCalled();
+    expect(updates).toEqual(["Hello", "Hello world"]);
+    expect(result.text).toBe("Hello world");
+    expect(result.inputTokens).toBe(7);
+    expect(result.outputTokens).toBe(3);
   });
 });

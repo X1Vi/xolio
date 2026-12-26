@@ -13,9 +13,16 @@ export const MarkdownText = memo(function MarkdownText({
   className,
   cache = false,
 }: MarkdownTextProps) {
-  const element = useMemo(
-    () => (cache ? renderMarkdown(text) : renderMarkdownElement(normalizeMathDelimiters(text))),
-    [text, cache],
-  );
+  const element = useMemo(() => {
+    try {
+      return cache ? renderMarkdown(text) : renderMarkdownElement(normalizeMathDelimiters(text));
+    } catch {
+      // A malformed or partially streamed Markdown response should still render
+      // as readable text instead of breaking the whole chat view.
+      return (
+        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</pre>
+      );
+    }
+  }, [text, cache]);
   return <div className={className}>{element}</div>;
 });

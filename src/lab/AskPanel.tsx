@@ -17,7 +17,7 @@ import { runAgents, type AgentMode } from "../context/agents";
 import { XOLIO_LAB_FILE, type ChatRecord, writeDesktopFile } from "../context/desktopStore";
 import { addContextDoc, createEngine } from "../context/service";
 import { auditCitations, auditQuotes, formatTokens, formatUsd } from "../context/trace";
-import type { EngineKind, RetrievedPassage, TraceStep } from "../context/types";
+import type { ChatTurn, EngineKind, RetrievedPassage, TraceStep } from "../context/types";
 import { errorMessage } from "../context/util";
 import { supportsWebSearch } from "../ai/providers";
 import { validateConfig } from "../ai/settings";
@@ -29,27 +29,57 @@ import type { LabPanelProps } from "./panelTypes";
 import { generateFollowUpQuestions } from "./recommendations";
 
 const MODE_LABELS: Readonly<Record<AgentMode, string>> = {
-  team: "3-agent team",
-  tutor: "Tutor only",
-  researcher: "Researcher only",
-  examiner: "Examiner only",
+  team: "3-agent team · deep review",
+  tutor: "Answer · direct",
+  researcher: "Researcher only · evidence brief",
+  examiner: "Examiner only · review & quiz",
 };
 
 const MODE_OPTIONS: readonly { readonly value: AgentMode; readonly label: string }[] = [
-  { value: "team", label: "Researcher → Tutor → Examiner" },
-  { value: "tutor", label: "Tutor only · explanation" },
+  { value: "tutor", label: "Answer · direct & concise" },
+  { value: "team", label: "3-agent team · research, answer & review" },
   { value: "researcher", label: "Researcher only · evidence brief" },
   { value: "examiner", label: "Examiner only · review & quiz" },
 ];
 
 const STARTER_QUESTIONS: readonly string[] = [
-  "Summarize the key ideas in my indexed sources.",
-  "How do the main ideas in my sources connect?",
-  "What follow-up questions should I explore next?",
+  "Summarize the key ideas in my sources.",
+  "Explain the main concept in my sources with a simple example.",
+  "Write a short code example based on my sources.",
 ];
 
 function refsLabel(refs: readonly { readonly label: string }[]): string {
   return refs.length === 0 ? "—" : refs.map((ref) => ref.label).join(", ");
+}
+
+function citedPassageList(
+  answer: string,
+  passages: readonly RetrievedPassage[],
+): readonly { readonly number: number; readonly passage: RetrievedPassage }[] {
+  const seen = new Set<number>();
+  const cited: { number: number; passage: RetrievedPassage }[] = [];
+  const pattern = /\[(\d{1,3})\](?!\()/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(answer)) !== null) {
+    const value = Number(match[1]);
+    if (!Number.isInteger(value) || value < 1 || value > passages.length || seen.has(value)) {
+      continue;
+    }
+    const passage = passages[value - 1];
+    if (passage === undefined) continue;
+    seen.add(value);
+    cited.push({ number: value, passage });
+  }
+  return cited.sort((a, b) => a.number - b.number);
+}
+
+function historyFromChat(chat: ChatRecord): readonly ChatTurn[] {
+  const prior = chat.history ?? [];
+  return [
+    ...prior,
+    { role: "user" as const, content: chat.question },
+    { role: "assistant" as const, content: chat.answer },
+  ].slice(-6);
 }
 
 export function AskPanel(props: LabPanelProps) {
@@ -73,11 +103,8 @@ export function AskPanel(props: LabPanelProps) {
   const [initialUi] = useState(loadLabUiState);
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<AgentMode>(initialUi.mode);
-  const [engineOverride, setEngineOverride] = useState<EngineKind | null>(
-    initialUi.engineOverride,
-  );
+  const [engineOverride, setEngineOverride] = useState<EngineKind | null>(initialUi.engineOverride);
   const engineKind = engineOverride ?? contextConfig.engine;
-  const [useMemory, setUseMemory] = useState(initialUi.useMemory);
   const [sessionId, setSessionId] = useState(initialUi.sessionId);
   const [selectedClusterIds, setSelectedClusterIds] = useState<readonly string[]>(
     initialUi.clusterIds,
@@ -85,13 +112,17 @@ export function AskPanel(props: LabPanelProps) {
   const [webSearch, setWebSearch] = useState(initialUi.webSearch);
   const [running, setRunning] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [streamingAnswer, setStreamingAnswer] = useState("");
+  const [slowHint, setSlowHint] = useState(false);
   const [generatingRecommendations, setGeneratingRecommendations] = useState(false);
   const [savingMarkdown, setSavingMarkdown] = useState(false);
   const [liveLog, setLiveLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [errorTone, setErrorTone] = useState<"error" | "info">("error");
   const [auditOpen, setAuditOpen] = useState(false);
   const [chatSearch, setChatSearch] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const historyRef = useRef<readonly ChatTurn[]>([]);
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -123,8 +154,8 @@ export function AskPanel(props: LabPanelProps) {
     contextConfig.mekoApiKey.trim() === "" || contextConfig.mekoDatapackId.trim() === "";
 
   useEffect(() => {
-    saveLabUiState({ mode, engineOverride, useMemory, sessionId, webSearch });
-  }, [mode, engineOverride, useMemory, sessionId, webSearch]);
+    saveLabUiState({ mode, engineOverride, sessionId, webSearch });
+  }, [mode, engineOverride, sessionId, webSearch]);
 
   useEffect(
     () => () => {
@@ -138,7 +169,14 @@ export function AskPanel(props: LabPanelProps) {
     if (viewport !== null) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [lastChatId, pendingQuestion, running, activeChat?.recommendations]);
+  }, [lastChatId, pendingQuestion, running, activeChat?.recommendations, streamingAnswer]);
+
+  useEffect(() => {
+    // Restored chats can be active on load; seed their last turn for follow-ups.
+    if (activeChat !== null && historyRef.current.length === 0) {
+      historyRef.current = historyFromChat(activeChat);
+    }
+  }, [activeChat]);
 
   useEffect(() => {
     if (!auditOpen) return;
@@ -153,9 +191,12 @@ export function AskPanel(props: LabPanelProps) {
 
   const handleNewChat = useCallback((): void => {
     if (running) return;
+    historyRef.current = [];
+    setStreamingAnswer("");
     setLastChatId(null);
     setQuestion("");
     setError(null);
+    setErrorTone("error");
     setPendingQuestion(null);
     setAuditOpen(false);
   }, [running, setLastChatId]);
@@ -170,15 +211,21 @@ export function AskPanel(props: LabPanelProps) {
     });
   }, []);
 
-  const openSavedChat = useCallback((chat: ChatRecord): void => {
-    setLastChatId(chat.id);
-    setError(null);
-    setAuditOpen(false);
+  const openSavedChat = useCallback(
+    (chat: ChatRecord): void => {
+      historyRef.current = historyFromChat(chat);
+      setStreamingAnswer("");
+      setLastChatId(chat.id);
+      setError(null);
+      setErrorTone("error");
+      setAuditOpen(false);
       const ids = chat.clusterIds ?? [];
       setSelectedClusterIds(ids);
       setWebSearch(chat.webSearch ?? false);
       saveLabUiState({ clusterIds: ids, webSearch: chat.webSearch ?? false });
-  }, [setLastChatId]);
+    },
+    [setLastChatId],
+  );
 
   const handleRun = useCallback(
     async (questionOverride?: string): Promise<void> => {
@@ -189,27 +236,39 @@ export function AskPanel(props: LabPanelProps) {
       }
       if (running) return;
       if (configIssue !== null) {
+        setErrorTone("error");
+        setError(configIssue);
         notify(configIssue, "error");
         return;
       }
+      const runClusters = clusters.filter((cluster) => selectedClusterIds.includes(cluster.id));
+      const clusterSourceIds = [...new Set(runClusters.flatMap((cluster) => cluster.sourceIds))];
+      if (runClusters.length > 0 && clusterSourceIds.length === 0) {
+        setErrorTone("error");
+        setError(
+          "The selected concept clusters have no files assigned yet. Add files in Sources or deselect the clusters.",
+        );
+        return;
+      }
+      const history = historyRef.current.slice(-6);
       setQuestion("");
       setPendingQuestion(asked);
+      setStreamingAnswer("");
+      setSlowHint(false);
       setError(null);
+      setErrorTone("error");
       setLastChatId(null);
       setAuditOpen(false);
       setRunning(true);
       setLiveLog([]);
+      const slowTimer = window.setTimeout(() => {
+        setSlowHint(true);
+      }, 12_000);
       const controller = new AbortController();
       abortRef.current = controller;
       try {
         const engine = createEngine({ ...contextConfig, engine: engineKind });
         const runSessionId = sessionId.trim() === "" ? "lab-session" : sessionId.trim();
-        const runClusters = clusters.filter((cluster) =>
-          selectedClusterIds.includes(cluster.id),
-        );
-        const clusterSourceIds = [
-          ...new Set(runClusters.flatMap((cluster) => cluster.sourceIds)),
-        ];
         const conceptPrompts = runClusters.map((cluster) =>
           cluster.description.trim() === ""
             ? cluster.name
@@ -224,7 +283,10 @@ export function AskPanel(props: LabPanelProps) {
           ...(runClusters.length > 0 ? { sourceIds: clusterSourceIds } : {}),
           ...(conceptPrompts.length > 0 ? { conceptPrompts } : {}),
           ...(webSearch && webSearchAvailable ? { webSearch: true } : {}),
-          useMemory,
+          ...(history.length > 0 ? { history } : {}),
+          onAnswerText: (text) => {
+            setStreamingAnswer(text);
+          },
           onProgress: (message) => {
             setLiveLog((previous) => [...previous.slice(-40), message]);
           },
@@ -236,14 +298,22 @@ export function AskPanel(props: LabPanelProps) {
           createdAt: Date.now(),
           sessionId: runSessionId,
           mode,
-          useMemory,
+          useMemory: false,
           sourceIds: summaries.map((summary) => summary.sourceId),
           clusterIds: runClusters.map((cluster) => cluster.id),
           webSearch: webSearch && webSearchAvailable,
+          ...(history.length > 0 ? { history } : {}),
         };
+        const nextHistory: ChatTurn[] = [
+          ...history,
+          { role: "user", content: asked },
+          { role: "assistant", content: outcome.answer },
+        ];
+        historyRef.current = nextHistory.slice(-6);
         appendChat(chat);
         setLastChatId(chat.id);
         setPendingQuestion(null);
+        setStreamingAnswer("");
         notify(
           desktop.connected
             ? "Answer saved to this chat and the Desktop file."
@@ -252,14 +322,17 @@ export function AskPanel(props: LabPanelProps) {
         );
       } catch (cause) {
         if (isAbortError(cause)) {
+          setErrorTone("info");
           setError("Request cancelled.");
         } else {
-          const message = errorMessage(cause, "The AI request failed.");
-          setError(message);
-          notify(message, "error");
+          setErrorTone("error");
+          setError(errorMessage(cause, "The AI request failed."));
         }
       } finally {
+        window.clearTimeout(slowTimer);
         setPendingQuestion(null);
+        setStreamingAnswer("");
+        setSlowHint(false);
         setRunning(false);
         abortRef.current = null;
       }
@@ -282,7 +355,6 @@ export function AskPanel(props: LabPanelProps) {
       summaries,
       webSearch,
       webSearchAvailable,
-      useMemory,
     ],
   );
 
@@ -317,24 +389,17 @@ export function AskPanel(props: LabPanelProps) {
       notify("Suggestions ready — click any question to ask it.", "success");
     } catch (cause) {
       if (isAbortError(cause)) {
+        setErrorTone("info");
         setError("Suggestion generation cancelled.");
       } else {
-        const message = errorMessage(cause, "Could not generate follow-up questions.");
-        setError(message);
-        notify(message, "error");
+        setErrorTone("error");
+        setError(errorMessage(cause, "Could not generate follow-up questions."));
       }
     } finally {
       setGeneratingRecommendations(false);
       abortRef.current = null;
     }
-  }, [
-    activeChat,
-    aiForRequests,
-    configIssue,
-    generatingRecommendations,
-    notify,
-    updateChat,
-  ]);
+  }, [activeChat, aiForRequests, configIssue, generatingRecommendations, notify, updateChat]);
 
   const saveMarkdown = useCallback(async (): Promise<void> => {
     if (activeChat === null) return;
@@ -376,6 +441,8 @@ export function AskPanel(props: LabPanelProps) {
     activeChat !== null
       ? auditCitations(activeChat.answer, activeChat.steps, activeChat.passages)
       : null;
+  const citedPassages =
+    activeChat !== null ? citedPassageList(activeChat.answer, activeChat.passages) : [];
   const quoteAudit =
     activeChat !== null
       ? (activeChat.quoteAudit ??
@@ -384,6 +451,14 @@ export function AskPanel(props: LabPanelProps) {
           activeChat.passages.map((passage) => passage.text),
         ))
       : null;
+  const answerHeading =
+    activeChat === null
+      ? "Answer"
+      : activeChat.mode === "researcher"
+        ? "Researcher brief"
+        : activeChat.mode === "examiner"
+          ? "Examiner review"
+          : "Answer";
   const evidenceVisible =
     activeChat !== null &&
     activeChat.evidence !== "" &&
@@ -444,9 +519,7 @@ export function AskPanel(props: LabPanelProps) {
                 No chats yet. Ask a question about your sources to start one.
               </p>
             ) : filteredChats.length === 0 ? (
-              <p className="lab-chat-history-empty">
-                No chats match “{chatSearch.trim()}”.
-              </p>
+              <p className="lab-chat-history-empty">No chats match “{chatSearch.trim()}”.</p>
             ) : (
               filteredChats.map((chat) => (
                 <button
@@ -546,11 +619,7 @@ export function AskPanel(props: LabPanelProps) {
             {configIssue !== null && (
               <div className="lab-alert lab-alert-warn">
                 <AlertTriangle size={15} /> {configIssue}{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => { goTab("settings"); }}
-                >
+                <button type="button" className="lab-link-btn" onClick={() => { goTab("settings"); }}>
                   Open Settings
                 </button>
               </div>
@@ -558,11 +627,7 @@ export function AskPanel(props: LabPanelProps) {
             {engineKind === "meko" && mekoMissing && (
               <div className="lab-alert lab-alert-warn">
                 <AlertTriangle size={15} /> Meko needs an API key and a datapack.{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => { goTab("settings"); }}
-                >
+                <button type="button" className="lab-link-btn" onClick={() => { goTab("settings"); }}>
                   Connect in Settings
                 </button>
               </div>
@@ -570,11 +635,7 @@ export function AskPanel(props: LabPanelProps) {
             {activeSourceCount === 0 && (
               <div className="lab-alert lab-alert-info">
                 <Info size={15} /> No sources are indexed yet.{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => { goTab("sources"); }}
-                >
+                <button type="button" className="lab-link-btn" onClick={() => { goTab("sources"); }}>
                   Add sources
                 </button>{" "}
                 to give the agents something to read.
@@ -588,8 +649,8 @@ export function AskPanel(props: LabPanelProps) {
                 </div>
                 <h2>Ask your sources</h2>
                 <p className="lab-muted">
-                  The agents answer from your active books and Markdown sources. Chats are kept in
-                  the sidebar and saved with your Desktop file.
+                  Ask a question about your active books and Markdown sources, or request code and
+                  explanations. Chats are kept in the sidebar and saved with your Desktop file.
                 </p>
                 <div className="lab-chat-starters">
                   {STARTER_QUESTIONS.map((starter) => (
@@ -626,7 +687,7 @@ export function AskPanel(props: LabPanelProps) {
                 <div className="lab-chat-bubble lab-chat-bubble-assistant">
                   <div className="lab-chat-bubble-head">
                     <div className="lab-chat-working">
-                      <strong>Agents are working</strong>
+                      <strong>{streamingAnswer !== "" ? "Writing answer" : "Agents are working"}</strong>
                       <Loader2 size={15} className="lab-spin" />
                     </div>
                     <button
@@ -637,9 +698,18 @@ export function AskPanel(props: LabPanelProps) {
                       <Square size={13} /> Stop
                     </button>
                   </div>
-                  <p className="lab-muted lab-small">
-                    Searching your sources and drafting an answer…
-                  </p>
+                  {streamingAnswer !== "" ? (
+                    <MarkdownText
+                      text={streamingAnswer}
+                      className="lab-chat-markdown ai-answer lab-markdown lab-chat-streaming"
+                    />
+                  ) : (
+                    <p className="lab-muted lab-small">
+                      {slowHint
+                        ? "Still working — the model is taking longer than usual. You can keep waiting or press Stop."
+                        : "Searching your sources and drafting an answer…"}
+                    </p>
+                  )}
                   {liveLog.length > 0 && (
                     <details className="lab-chat-progress">
                       <summary>Progress</summary>
@@ -658,18 +728,14 @@ export function AskPanel(props: LabPanelProps) {
                 <div className="lab-chat-bubble lab-chat-bubble-assistant">
                   <div className="lab-chat-bubble-head">
                     <div>
-                      <strong>Tutor answer</strong>{" "}
+                      <strong>{answerHeading}</strong>{" "}
                       <span className="lab-muted lab-small">
                         {activeChat.engine === "native" ? "Native" : "Meko"} ·{" "}
                         {formatDate(activeChat.createdAt)}
                       </span>
                     </div>
                     <div className="lab-chat-actions">
-                      <button
-                        type="button"
-                        className="lab-btn lab-btn-small"
-                        onClick={copyAnswer}
-                      >
+                      <button type="button" className="lab-btn lab-btn-small" onClick={copyAnswer}>
                         <Copy size={13} /> Copy
                       </button>
                       <button
@@ -707,6 +773,22 @@ export function AskPanel(props: LabPanelProps) {
                     text={activeChat.answer !== "" ? activeChat.answer : "(no answer text)"}
                     className="lab-chat-markdown ai-answer lab-markdown"
                   />
+                  {citedPassages.length > 0 && (
+                    <div className="lab-chat-sources" aria-label="Sources used">
+                      <span className="lab-chat-sources-title">Sources</span>
+                      <ol>
+                        {citedPassages.map(({ number, passage }) => (
+                          <li key={number}>
+                            <span className="lab-chat-source-num">[{number}]</span>{" "}
+                            <span className="lab-chat-source-title">
+                              {passage.ref.sourceTitle}
+                            </span>{" "}
+                            <span className="lab-muted lab-small">{passage.ref.label}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                   {(examVisible || evidenceVisible) && (
                     <details className="lab-chat-details">
                       <summary>Review &amp; evidence</summary>
@@ -795,13 +877,11 @@ export function AskPanel(props: LabPanelProps) {
               )}
 
             {error !== null && (
-              <div className="lab-alert lab-alert-error">
-                <AlertTriangle size={15} /> {error}{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => { setError(null); }}
-                >
+              <div
+                className={`lab-alert ${errorTone === "info" ? "lab-alert-info" : "lab-alert-error"}`}
+              >
+                {errorTone === "info" ? <Info size={15} /> : <AlertTriangle size={15} />} {error}{" "}
+                <button type="button" className="lab-link-btn" onClick={() => { setError(null); }}>
                   Dismiss
                 </button>
               </div>
@@ -937,15 +1017,6 @@ export function AskPanel(props: LabPanelProps) {
                   </div>
                 </label>
               </div>
-              <label className="lab-check-inline">
-                <input
-                  type="checkbox"
-                  checked={useMemory}
-                  disabled={running}
-                  onChange={(event) => { setUseMemory(event.target.checked); }}
-                />
-                <span>Agents share findings and memory for this session.</span>
-              </label>
             </details>
 
             <div className="lab-chat-composer">
@@ -955,8 +1026,8 @@ export function AskPanel(props: LabPanelProps) {
                 value={question}
                 placeholder={
                   activeChat !== null
-                    ? "Ask a follow-up question…"
-                    : "Ask about your books and context documents…"
+                    ? "Ask a follow-up or request changes…"
+                    : "Ask a question or request code…"
                 }
                 disabled={running}
                 onChange={(event) => { setQuestion(event.target.value); }}
@@ -1016,11 +1087,7 @@ export function AskPanel(props: LabPanelProps) {
       </section>
 
       {auditOpen && activeChat !== null && (
-        <div
-          className="lab-audit-backdrop"
-          onClick={() => { setAuditOpen(false); }}
-          role="presentation"
-        >
+        <div className="lab-audit-backdrop" onClick={() => { setAuditOpen(false); }} role="presentation">
           <aside
             className="lab-audit-drawer"
             role="dialog"

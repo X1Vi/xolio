@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatRecord } from "../context/desktopStore";
 import type { AiConfig } from "../ai/types";
 import { resolveLabAiConfig } from "../lab/aiConfig";
-import {
-  loadLabAiMemory,
-  rememberLabAiKey,
-  saveLabAiMemory,
-} from "../lab/labAiMemory";
+import { loadLabAiMemory, rememberLabAiKey, saveLabAiMemory } from "../lab/labAiMemory";
 import { loadLabUiState, saveLabUiState } from "../lab/labUiState";
 import { chatToMarkdown, markdownFilename } from "../lab/markdownExport";
 import { parseFollowUpQuestions } from "../lab/recommendations";
@@ -48,7 +44,9 @@ describe("Lab UI helpers", () => {
     expect(resolveLabAiConfig(readerConfig, false, "lab-runtime-key").apiKey).toBe(
       "reader-runtime-key",
     );
-    expect(resolveLabAiConfig(readerConfig, true, "lab-runtime-key").apiKey).toBe("lab-runtime-key");
+    expect(resolveLabAiConfig(readerConfig, true, "lab-runtime-key").apiKey).toBe(
+      "lab-runtime-key",
+    );
   });
 
   it("parses and de-duplicates AI follow-up questions", () => {
@@ -103,6 +101,23 @@ describe("Lab UI helpers", () => {
     expect(loaded.lastTab).toBe("ask");
     expect(loaded.clusterIds).toEqual(["cluster-1"]);
     expect(loaded.webSearch).toBe(true);
+    window.localStorage.clear();
+  });
+
+  it("migrates v1 team/shared-memory defaults to the direct answer mode", () => {
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      "xolio-lab-ui",
+      JSON.stringify({ mode: "team", useMemory: true, lastChatId: "chat-old" }),
+    );
+    const migrated = loadLabUiState();
+    expect(migrated.mode).toBe("tutor");
+    expect(migrated.useMemory).toBe(false);
+    expect(migrated.lastChatId).toBe("chat-old");
+
+    saveLabUiState({ mode: "team" });
+    const persisted = loadLabUiState();
+    expect(persisted.mode).toBe("team");
     window.localStorage.clear();
   });
 

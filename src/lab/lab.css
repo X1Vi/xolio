@@ -4209,3 +4209,62 @@
   border-color: color-mix(in srgb, var(--lab-accent) 28%, var(--lab-border));
   background: color-mix(in srgb, var(--lab-accent) 6%, var(--lab-panel));
 }
+
+/* ── Answer sources, streaming, and code blocks ──────────────────────────── */
+
+.lab-chat-sources {
+  max-width: 104ch;
+  margin-top: 0.85rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid color-mix(in srgb, var(--lab-border) 65%, transparent);
+  font-size: 0.8rem;
+}
+
+.lab-chat-sources-title {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: var(--lab-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lab-chat-sources ol {
+  display: grid;
+  gap: 0.22rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-chat-sources li {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lab-chat-source-num {
+  color: var(--lab-accent);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-chat-source-title {
+  font-weight: 600;
+}
+
+.lab-chat-streaming {
+  min-height: 1.5em;
+}
+
+.lab-chat-markdown pre {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lab-chat-markdown pre code {
+  font-family: var(--lab-mono);
+  font-size: 0.84em;
+  white-space: pre;
+}

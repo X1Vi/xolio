@@ -1,6 +1,7 @@
 import { listClusters, listDocs, listMemories } from "./store";
 import type {
   AgentRunResult,
+  ChatTurn,
   Cluster,
   ContextDoc,
   IndexSummary,
@@ -23,6 +24,8 @@ export interface ChatRecord extends AgentRunResult {
   readonly sourceIds?: readonly string[];
   readonly clusterIds?: readonly string[];
   readonly webSearch?: boolean;
+  /** Earlier turns that were supplied as conversation context for this question. */
+  readonly history?: readonly ChatTurn[];
   readonly recommendations?: readonly string[];
   readonly recommendationUsage?: {
     readonly inputTokens: number;
