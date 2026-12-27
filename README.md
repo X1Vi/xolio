@@ -54,7 +54,13 @@ Open **Ask AI → Settings**, then:
 
 Use **Translate** in the reader header to open a full-page English translation of the page you are reading. Hover, tap, or focus a word in the original passage to see its meaning. Translate uses the same provider, model, key, and endpoint as Ask AI, and it sends the current page text to that provider.
 
-The application includes presets for OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, xAI (Grok), Mistral, Ollama, and custom OpenAI-compatible endpoints. Suggested model names are conveniences; availability depends on your provider account. Use a custom model name when a preset is unavailable. Provider adapter tests cover every preset, and **Test connection** makes a small real request with the selected credentials before reporting success.
+The application includes presets for OpenAI, Anthropic, Google Gemini, DeepSeek, OpenCode, OpenRouter, Groq, xAI (Grok), Mistral, Ollama, and custom OpenAI-compatible endpoints. Suggested model names are conveniences; availability depends on your provider account. Use a custom model name when a preset is unavailable. Provider adapter tests cover every preset, and **Test connection** makes a small real request with the selected credentials before reporting success.
+
+### OpenCode
+
+Choose **OpenCode**, paste an OpenCode API key (`oc_sk_…`) from the [OpenCode Console](https://opencode.ai/docs/console/api/), and leave every other setting blank — no base URL or model change is needed. The default model is `deepseek-v4.1-flash`; the suggested models (`glm-5.3`, `glm-5.3-flash`, `deepseek-v4-pro`, `kimi-k3`, `minimax-m3`, `qwen3.8-max`) are OpenAI-compatible chat models served by OpenCode's inference gateway. Paid models and an OpenCode Go subscription work outside OpenCode; free models are limited to OpenCode itself and are not suggested here.
+
+OpenCode's inference API does not send CORS headers for browser requests, so Xolio forwards OpenCode calls through its own same-origin `/api/ai/opencode/*` route (the Cloudflare Worker in production and Vite dev middleware locally). The key is sent in the `Authorization` header on each request and is never stored, logged, or echoed by the route. The preset works in the reader's Ask AI, Translate, and Xolio Lab. Leave **Base URL** blank to use the built-in route, or enter your own HTTPS gateway that forwards to `https://opencode.ai/inference/openai/v1`.
 
 Remote endpoints must use HTTPS. HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1`. URLs containing credentials, query parameters, or fragments are rejected. Enter authentication in the API key field. Changing a provider or endpoint clears its key to prevent forwarding credentials to a different service.
 
@@ -71,7 +77,7 @@ Some remote providers or gateways block direct browser calls. The DeepSeek prese
 ## Privacy and storage
 
 - Books, library metadata, bookmarks, and highlights are stored in the browser or accessed through user-approved file handles. Xolio has no sync or upload backend and includes no analytics integration.
-- AI sends the selection, instructions, and question directly to your configured provider. Translate sends the current page text instead of a selection. Responses remain in memory and are not saved as conversation history.
+- AI sends the selection, instructions, and question directly to your configured provider (OpenCode requests pass through this app's same-origin proxy and are forwarded to OpenCode). Translate sends the current page text instead of a selection. Responses remain in memory and are not saved as conversation history.
 - Keys stay in memory by default. Closing or reloading the app discards keys that were not saved securely.
 - **Save key securely** encrypts the key locally with AES-256-GCM. Its encryption key is derived from the vault password with PBKDF2-HMAC-SHA-256, a unique random salt, and 600,000 iterations. The password is stored alongside the vault to unlock it automatically on this device, so the saved key persists across reloads and stays unlocked until you choose **Lock now** or **Forget saved key**.
 - Local encryption protects a locked key copied from browser storage, but it cannot protect an unlocked key from malicious browser extensions or JavaScript running on the same origin. Use a dedicated origin and do not save keys on shared devices.

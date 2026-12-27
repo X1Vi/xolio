@@ -3,6 +3,8 @@ import {
   CheckCircle2,
   Cloud,
   Cpu,
+  Download,
+  FolderOpen,
   Info,
   KeyRound,
   Loader2,
@@ -13,6 +15,7 @@ import {
   XCircle,
 } from "./icons";
 import { useMemo, useState } from "react";
+import { XOLIO_LAB_FILE } from "../context/desktopStore";
 import { callLlm } from "../context/llm";
 import {
   MekoError,
@@ -27,7 +30,7 @@ import { PROVIDERS, getPreset, resolveModelName } from "../ai/providers";
 import { validateConfig } from "../ai/settings";
 import type { ProviderId } from "../ai/types";
 import { formatUsd } from "../context/trace";
-import { formatMs } from "./format";
+import { downloadText, formatMs } from "./format";
 import type { LabPanelProps } from "./panelTypes";
 
 type TestStatus = "idle" | "testing" | "ok" | "error";
@@ -42,7 +45,10 @@ interface MekoTestResult {
   readonly message: string;
 }
 
-const ENGINE_COPY: Record<EngineKind, { readonly title: string; readonly body: string }> = {
+const ENGINE_COPY: Record<
+  EngineKind,
+  { readonly title: string; readonly body: string }
+> = {
   native: {
     title: "Native Context engine (recommended default)",
     body: "Builds a private search index in this browser. BM25 keyword ranking is boosted by chapter and section headings and by concepts mentioned more than once, so chapter-sized passages that best match the question rise to the top. Shared memory is stored in IndexedDB on this device. No API calls, no tokens, works offline.",
@@ -83,12 +89,22 @@ export function SettingsPanel(props: LabPanelProps) {
     summaries,
     notify,
     goTab,
+    desktop,
+    connectDesktopFolder,
+    changeDesktopFolder,
+    chats,
   } = props;
   const preset = getPreset(ai.config.providerId);
   const validation = validateConfig(aiForRequests);
 
-  const [aiTest, setAiTest] = useState<AiTestResult>({ status: "idle", message: "" });
-  const [mekoTest, setMekoTest] = useState<MekoTestResult>({ status: "idle", message: "" });
+  const [aiTest, setAiTest] = useState<AiTestResult>({
+    status: "idle",
+    message: "",
+  });
+  const [mekoTest, setMekoTest] = useState<MekoTestResult>({
+    status: "idle",
+    message: "",
+  });
   const [datapacks, setDatapacks] = useState<MekoDatapack[] | null>(null);
 
   const mekoClient = useMemo(
@@ -99,7 +115,11 @@ export function SettingsPanel(props: LabPanelProps) {
         ? { proxyBase: contextConfig.mekoProxyUrl.trim() }
         : {}),
     }),
-    [contextConfig.mekoApiKey, contextConfig.mekoDatapackId, contextConfig.mekoProxyUrl],
+    [
+      contextConfig.mekoApiKey,
+      contextConfig.mekoDatapackId,
+      contextConfig.mekoProxyUrl,
+    ],
   );
 
   const testAi = async (): Promise<void> => {
@@ -121,7 +141,10 @@ export function SettingsPanel(props: LabPanelProps) {
         )}” in ${formatMs(result.latencyMs)} · ${result.inputTokens.toLocaleString()} in / ${result.outputTokens.toLocaleString()} out · ${formatUsd(result.costUsd)}`,
       });
     } catch (cause) {
-      setAiTest({ status: "error", message: errorMessage(cause, "Connection test failed.") });
+      setAiTest({
+        status: "error",
+        message: errorMessage(cause, "Connection test failed."),
+      });
     }
   };
 
@@ -130,12 +153,18 @@ export function SettingsPanel(props: LabPanelProps) {
       setMekoTest({ status: "error", message: "Add your Meko API key first." });
       return;
     }
-    setMekoTest({ status: "testing", message: "Connecting to Meko and listing datapacks…" });
+    setMekoTest({
+      status: "testing",
+      message: "Connecting to Meko and listing datapacks…",
+    });
     let list: MekoDatapack[];
     try {
       list = await listDatapacks(mekoClient);
     } catch (cause) {
-      setMekoTest({ status: "error", message: errorMessage(cause, "Meko connection failed.") });
+      setMekoTest({
+        status: "error",
+        message: errorMessage(cause, "Meko connection failed."),
+      });
       return;
     }
     setDatapacks(list);
@@ -159,7 +188,10 @@ export function SettingsPanel(props: LabPanelProps) {
       });
       return;
     }
-    setMekoTest({ status: "testing", message: "No datapack found — asking Meko to create one…" });
+    setMekoTest({
+      status: "testing",
+      message: "No datapack found — asking Meko to create one…",
+    });
     try {
       const name = `xolio-lab-${contextConfig.profileId.slice(0, 12) || "workspace"}`;
       const created = await createDatapack(
@@ -190,6 +222,19 @@ export function SettingsPanel(props: LabPanelProps) {
     isPreparedForMeko(summary, contextConfig),
   ).length;
 
+  const downloadChatBackup = (): void => {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      chats,
+    };
+    downloadText(
+      "xolio-chats-backup.json",
+      `${JSON.stringify(payload, null, 2)}\n`,
+      "application/json;charset=utf-8",
+    );
+  };
+
   return (
     <div className="lab-panel">
       <section className="lab-card">
@@ -197,10 +242,11 @@ export function SettingsPanel(props: LabPanelProps) {
           <KeyRound size={18} /> AI provider &amp; model
         </h2>
         <p className="lab-muted">
-          Lab remembers its own provider/model choice and the last key for each provider. On first
-          use it starts from the regular Reader AI settings, and it reuses the Reader key
-          automatically when one exists. You can also enter a separate Lab-only key below. Keys
-          stay in browser storage and are never copied into chats or Markdown files.
+          Lab remembers its own provider/model choice and the last key for each
+          provider. On first use it starts from the regular Reader AI settings,
+          and it reuses the Reader key automatically when one exists. You can
+          also enter a separate Lab-only key below. Keys stay in browser storage
+          and are never copied into chats or Markdown files.
         </p>
 
         <div className="lab-form-grid">
@@ -209,7 +255,9 @@ export function SettingsPanel(props: LabPanelProps) {
             <select
               value={ai.config.providerId}
               onChange={(event) => {
-                ai.updateConfig({ providerId: event.target.value as ProviderId });
+                ai.updateConfig({
+                  providerId: event.target.value as ProviderId,
+                });
               }}
             >
               {PROVIDERS.map((provider) => (
@@ -249,7 +297,9 @@ export function SettingsPanel(props: LabPanelProps) {
               type="url"
               value={ai.config.baseUrl}
               placeholder={
-                preset.defaultBaseUrl !== "" ? preset.defaultBaseUrl : "Built into this provider"
+                preset.defaultBaseUrl !== ""
+                  ? preset.defaultBaseUrl
+                  : "Built into this provider"
               }
               disabled={!preset.baseUrlEditable}
               spellCheck={false}
@@ -259,7 +309,8 @@ export function SettingsPanel(props: LabPanelProps) {
             />
             {preset.baseUrlEditable && (
               <span className="lab-field-hint">
-                Leave blank to use {preset.defaultBaseUrl || "the provider default"}.
+                Leave blank to use{" "}
+                {preset.defaultBaseUrl || "the provider default"}.
               </span>
             )}
           </label>
@@ -284,7 +335,8 @@ export function SettingsPanel(props: LabPanelProps) {
           <span>
             <strong>Use a separate API key for Lab</strong>{" "}
             <span className="lab-muted lab-small">
-              — optional; provider, model, and base URL still come from the Reader settings.
+              — optional; provider, model, and base URL still come from the
+              Reader settings.
             </span>
           </span>
         </label>
@@ -302,7 +354,8 @@ export function SettingsPanel(props: LabPanelProps) {
               }}
             />
             <span className="lab-field-hint">
-              Kept separately in this browser and never included in the Desktop chat file.
+              Kept separately in this browser and never included in the Desktop
+              chat file.
             </span>
           </label>
         )}
@@ -375,7 +428,9 @@ export function SettingsPanel(props: LabPanelProps) {
           >
             {aiTest.status === "ok" && <CheckCircle2 size={15} />}
             {aiTest.status === "error" && <XCircle size={15} />}
-            {aiTest.status === "testing" && <Loader2 size={15} className="lab-spin" />}
+            {aiTest.status === "testing" && (
+              <Loader2 size={15} className="lab-spin" />
+            )}
             {aiTest.message}
           </div>
         )}
@@ -386,8 +441,8 @@ export function SettingsPanel(props: LabPanelProps) {
           <Cpu size={18} /> Context engine
         </h2>
         <p className="lab-muted">
-          Both engines sit behind the same <code>ContextEngine</code> interface. Switching engines
-          never changes your AI provider or model.
+          Both engines sit behind the same <code>ContextEngine</code> interface.
+          Switching engines never changes your AI provider or model.
         </p>
         <div className="lab-engine-choices">
           {(["native", "meko"] as const).map((kind) => {
@@ -405,15 +460,20 @@ export function SettingsPanel(props: LabPanelProps) {
                 <span className="lab-engine-choice-head">
                   {kind === "native" ? <Cpu size={16} /> : <Cloud size={16} />}
                   <strong>{ENGINE_COPY[kind].title}</strong>
-                  {selected && <span className="lab-badge lab-badge-ok">Default</span>}
+                  {selected && (
+                    <span className="lab-badge lab-badge-ok">Default</span>
+                  )}
                 </span>
-                <span className="lab-muted lab-small">{ENGINE_COPY[kind].body}</span>
+                <span className="lab-muted lab-small">
+                  {ENGINE_COPY[kind].body}
+                </span>
               </button>
             );
           })}
         </div>
         <p className="lab-small lab-muted">
-          Individual runs can still pick either engine in the Ask tab; this setting is the default.
+          Individual runs can still pick either engine in the Ask tab; this
+          setting is the default.
         </p>
       </section>
 
@@ -424,9 +484,10 @@ export function SettingsPanel(props: LabPanelProps) {
               <Cloud size={18} /> Meko connection
             </h2>
             <p className="lab-muted">
-              Optional. Needed for the Meko engine and for uploading sources to Meko. Requests go
-              through same-origin proxy routes; your key is forwarded per request and never stored
-              on the server. Get a key and datapack from{" "}
+              Optional. Needed for the Meko engine and for uploading sources to
+              Meko. Requests go through same-origin proxy routes; your key is
+              forwarded per request and never stored on the server. Get a key
+              and datapack from{" "}
               <a href="https://mekodata.ai" target="_blank" rel="noreferrer">
                 mekodata.ai
               </a>
@@ -448,7 +509,9 @@ export function SettingsPanel(props: LabPanelProps) {
                 updateContext({ mekoApiKey: event.target.value });
               }}
             />
-            <span className="lab-field-hint">Stored only in this browser. Never in app code.</span>
+            <span className="lab-field-hint">
+              Stored only in this browser. Never in app code.
+            </span>
           </label>
           <label className="lab-field">
             <span className="lab-field-label">Meko account ID</span>
@@ -467,7 +530,9 @@ export function SettingsPanel(props: LabPanelProps) {
             </span>
           </label>
           <label className="lab-field">
-            <span className="lab-field-label">Datapack ID (auto-filled or paste existing)</span>
+            <span className="lab-field-label">
+              Datapack ID (auto-filled or paste existing)
+            </span>
             <input
               type="text"
               value={contextConfig.mekoDatapackId}
@@ -493,8 +558,9 @@ export function SettingsPanel(props: LabPanelProps) {
               }}
             />
             <span className="lab-field-hint">
-              Meko shared agent id <code>xolio:{contextConfig.profileId || "local"}</code>;
-              separates experiments.
+              Meko shared agent id{" "}
+              <code>xolio:{contextConfig.profileId || "local"}</code>; separates
+              experiments.
             </span>
           </label>
           <label className="lab-field">
@@ -518,7 +584,10 @@ export function SettingsPanel(props: LabPanelProps) {
           <button
             type="button"
             className="lab-btn lab-btn-primary"
-            disabled={mekoTest.status === "testing" || contextConfig.mekoApiKey.trim() === ""}
+            disabled={
+              mekoTest.status === "testing" ||
+              contextConfig.mekoApiKey.trim() === ""
+            }
             onClick={() => void loadDatapacks()}
           >
             {mekoTest.status === "testing" ? (
@@ -536,7 +605,10 @@ export function SettingsPanel(props: LabPanelProps) {
               updateContext({ mekoApiKey: "" });
               setDatapacks(null);
               setMekoTest({ status: "idle", message: "" });
-              notify("Cleared the stored Meko API key from this browser.", "info");
+              notify(
+                "Cleared the stored Meko API key from this browser.",
+                "info",
+              );
             }}
           >
             <Trash2 size={15} /> Clear stored Meko key
@@ -555,17 +627,23 @@ export function SettingsPanel(props: LabPanelProps) {
           >
             {mekoTest.status === "ok" && <CheckCircle2 size={15} />}
             {mekoTest.status === "error" && <XCircle size={15} />}
-            {mekoTest.status === "testing" && <Loader2 size={15} className="lab-spin" />}
+            {mekoTest.status === "testing" && (
+              <Loader2 size={15} className="lab-spin" />
+            )}
             {mekoTest.message}
           </div>
         )}
 
         {datapacks !== null && (
           <label className="lab-field">
-            <span className="lab-field-label">Pick a datapack from your account</span>
+            <span className="lab-field-label">
+              Pick a datapack from your account
+            </span>
             <select
               value={
-                datapacks.some((item) => item.id === contextConfig.mekoDatapackId)
+                datapacks.some(
+                  (item) => item.id === contextConfig.mekoDatapackId,
+                )
                   ? contextConfig.mekoDatapackId
                   : ""
               }
@@ -590,14 +668,16 @@ export function SettingsPanel(props: LabPanelProps) {
         )}
 
         <p className="lab-muted lab-small">
-          Connect &amp; prepare lists your datapacks and selects one. If none exist, Lab asks Meko
-          to create a new datapack using your API key and account ID. If Meko rejects creation, you
-          can paste an existing or shared datapack ID above.
+          Connect &amp; prepare lists your datapacks and selects one. If none
+          exist, Lab asks Meko to create a new datapack using your API key and
+          account ID. If Meko rejects creation, you can paste an existing or
+          shared datapack ID above.
         </p>
 
         <div className="lab-note-row">
           <span className="lab-chip">
-            {preparedCount} of {summaries.length} indexed sources uploaded to the selected datapack
+            {preparedCount} of {summaries.length} indexed sources uploaded to
+            the selected datapack
           </span>
           <button
             type="button"
@@ -613,28 +693,125 @@ export function SettingsPanel(props: LabPanelProps) {
 
       <section className="lab-card">
         <h2>
+          <FolderOpen size={18} /> Desktop chat history
+        </h2>
+        <p className="lab-muted">
+          To save chat history on your computer, Xolio asks your browser for
+          read/write permission to one folder you choose (the picker starts in
+          Desktop). It writes <code>{XOLIO_LAB_FILE}</code> there and leaves
+          other files alone. A copy of every chat is also kept in this browser,
+          so history survives reloads even when Desktop permission expires.
+        </p>
+        {desktop.connected ? (
+          <div className="lab-alert lab-alert-ok">
+            <CheckCircle2 size={15} /> Permission granted — saving chats to{" "}
+            <code>
+              {desktop.folderName}/{XOLIO_LAB_FILE}
+            </code>
+            .
+          </div>
+        ) : desktop.needsPermission ? (
+          <div className="lab-alert lab-alert-warn">
+            <AlertTriangle size={15} /> Your browser needs permission again to
+            write to the remembered Desktop folder{" "}
+            <code>{desktop.folderName}</code>.
+          </div>
+        ) : desktop.supported ? (
+          <div className="lab-alert lab-alert-info">
+            <Info size={15} /> No Desktop folder is connected yet. Chats are
+            saved in this browser until you grant folder access.
+          </div>
+        ) : (
+          <div className="lab-alert lab-alert-warn">
+            <AlertTriangle size={15} /> This browser cannot write directly to
+            Desktop folders. Use Chrome or Edge on localhost or HTTPS, or
+            download a chat backup below.
+          </div>
+        )}
+        <div className="lab-row lab-row-wrap">
+          {desktop.supported && !desktop.connected && (
+            <button
+              type="button"
+              className="lab-btn lab-btn-primary"
+              onClick={() => {
+                void connectDesktopFolder();
+              }}
+            >
+              <ShieldCheck size={15} />{" "}
+              {desktop.needsPermission
+                ? "Grant Desktop permission"
+                : "Choose Desktop folder & allow saving"}
+            </button>
+          )}
+          {desktop.supported && desktop.needsPermission && (
+            <button
+              type="button"
+              className="lab-btn"
+              onClick={() => {
+                void changeDesktopFolder();
+              }}
+            >
+              <RefreshCw size={15} /> Choose different folder
+            </button>
+          )}
+          {desktop.supported && desktop.connected && (
+            <button
+              type="button"
+              className="lab-btn"
+              onClick={() => {
+                void changeDesktopFolder();
+              }}
+            >
+              <RefreshCw size={15} /> Change folder
+            </button>
+          )}
+          <button
+            type="button"
+            className="lab-btn"
+            disabled={chats.length === 0}
+            onClick={downloadChatBackup}
+          >
+            <Download size={15} /> Download chat backup
+          </button>
+        </div>
+        {desktop.supported && desktop.needsPermission && (
+          <p className="lab-muted lab-small">
+            Click “Grant Desktop permission”, then choose <strong>Allow</strong>{" "}
+            when your browser asks. If the folder was moved or deleted, choose a
+            different folder instead.
+          </p>
+        )}
+      </section>
+
+      <section className="lab-card">
+        <h2>
           <ShieldCheck size={18} /> Privacy &amp; data
         </h2>
         <ul className="lab-plain-list">
           <li>
-            <strong>No keys in the code.</strong> API keys are entered by you and stored in this
-            browser only (AI config in <code>reader-ai-config</code>; Meko config in{" "}
+            <strong>No keys in the code.</strong> API keys are entered by you
+            and stored in this browser only (AI config in{" "}
+            <code>reader-ai-config</code>; Meko config in{" "}
             <code>xolio-context-config</code>). Clear them above at any time.
           </li>
           <li>
-            <strong>Separate context storage.</strong> Indexes and uploaded context docs live in
-            IndexedDB database <code>xolio-context</code>; chats, memories, and context links are
-            saved to <code>xolio-lab.json</code> in the Desktop folder you pick in the Ask tab. Your
-            original library in <code>reader-library</code> is never modified by the lab.
+            <strong>Separate context storage.</strong> Indexes, uploaded context
+            docs, and a local chat mirror live in IndexedDB database{" "}
+            <code>xolio-context</code>; chats, memories, and context links are
+            also saved to <code>xolio-lab.json</code> in the Desktop folder you
+            pick. Your original library in <code>reader-library</code> is never
+            modified by the lab.
           </li>
           <li>
-            <strong>Meko uploads are explicit.</strong> Source text leaves this device only when you
-            click “Upload to Meko” or use the Meko engine in Ask. Native mode stays local.
+            <strong>Meko uploads are explicit.</strong> Source text leaves this
+            device only when you click “Upload to Meko” or use the Meko engine
+            in Ask. Native mode stays local.
           </li>
           <li>
-            <strong>Chats on Desktop.</strong> Old chats, memory links, and retrieved context are
-            written to <code>xolio-lab.json</code> in the Desktop folder chosen in the Ask tab;
-            reopen them from Old chats there.
+            <strong>Chats on Desktop.</strong> Old chats, memory links, and
+            retrieved context are written to <code>xolio-lab.json</code> in the
+            Desktop folder chosen in the Ask tab; reopen them from Old chats
+            there.
           </li>
         </ul>
       </section>

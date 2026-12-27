@@ -18,14 +18,18 @@ export type ChatMode = "team" | "tutor" | "researcher" | "examiner" | "deep";
 export interface ChatRecord extends AgentRunResult {
   readonly id: string;
   readonly createdAt: number;
+  /** Last time this record was edited, such as after a review or follow-up suggestions. */
+  readonly updatedAt?: number;
   readonly sessionId: string;
   readonly mode: ChatMode;
   readonly useMemory: boolean;
   readonly sourceIds?: readonly string[];
   readonly clusterIds?: readonly string[];
   readonly webSearch?: boolean;
-  /** Earlier turns that were supplied as conversation context for this question. */
+  /** Earlier turns in the same conversation thread supplied as context for this question. */
   readonly history?: readonly ChatTurn[];
+  /** Other saved chats the user chose to include as extra context for this question. */
+  readonly contextChatIds?: readonly string[];
   readonly recommendations?: readonly string[];
   readonly recommendationUsage?: {
     readonly inputTokens: number;
@@ -60,8 +64,12 @@ interface PermissionCapableDirectory {
     name: string,
     options?: { readonly create?: boolean },
   ): Promise<LabWritableFileHandle>;
-  queryPermission?(descriptor?: { readonly mode?: "read" | "readwrite" }): Promise<string>;
-  requestPermission?(descriptor?: { readonly mode?: "read" | "readwrite" }): Promise<string>;
+  queryPermission?(descriptor?: {
+    readonly mode?: "read" | "readwrite";
+  }): Promise<string>;
+  requestPermission?(descriptor?: {
+    readonly mode?: "read" | "readwrite";
+  }): Promise<string>;
 }
 
 interface LabWritableFileHandle {
@@ -85,7 +93,9 @@ let activeConnected = false;
 
 export function isDesktopFolderSupported(): boolean {
   if (typeof window === "undefined") return false;
-  return typeof (window as DirectoryPickerWindow).showDirectoryPicker === "function";
+  return (
+    typeof (window as DirectoryPickerWindow).showDirectoryPicker === "function"
+  );
 }
 
 export function getDesktopFolderInfo(): DesktopFolderInfo {
@@ -114,7 +124,9 @@ function openHandleDb(): Promise<IDBDatabase> {
       resolve(request.result);
     };
     request.onerror = () => {
-      reject(request.error ?? new Error("Could not open the desktop handle store."));
+      reject(
+        request.error ?? new Error("Could not open the desktop handle store."),
+      );
     };
   });
 }
@@ -144,17 +156,26 @@ async function storeHandle(handle: PermissionCapableDirectory): Promise<void> {
 async function loadStoredHandle(): Promise<PermissionCapableDirectory | null> {
   try {
     const db = await openHandleDb();
-    const handle = await new Promise<PermissionCapableDirectory | null>((resolve, reject) => {
-      const tx = db.transaction(HANDLE_STORE, "readonly");
-      const request = tx.objectStore(HANDLE_STORE).get(HANDLE_KEY);
-      request.onsuccess = () => {
-        const value: unknown = request.result;
-        resolve(typeof value === "object" && value !== null ? (value as PermissionCapableDirectory) : null);
-      };
-      request.onerror = () => {
-        reject(request.error ?? new Error("Could not read the saved Desktop folder."));
-      };
-    });
+    const handle = await new Promise<PermissionCapableDirectory | null>(
+      (resolve, reject) => {
+        const tx = db.transaction(HANDLE_STORE, "readonly");
+        const request = tx.objectStore(HANDLE_STORE).get(HANDLE_KEY);
+        request.onsuccess = () => {
+          const value: unknown = request.result;
+          resolve(
+            typeof value === "object" && value !== null
+              ? (value as PermissionCapableDirectory)
+              : null,
+          );
+        };
+        request.onerror = () => {
+          reject(
+            request.error ??
+              new Error("Could not read the saved Desktop folder."),
+          );
+        };
+      },
+    );
     db.close();
     return handle;
   } catch {
@@ -162,7 +183,9 @@ async function loadStoredHandle(): Promise<PermissionCapableDirectory | null> {
   }
 }
 
-async function checkPermission(handle: PermissionCapableDirectory): Promise<boolean> {
+async function checkPermission(
+  handle: PermissionCapableDirectory,
+): Promise<boolean> {
   if (typeof handle.queryPermission !== "function") return true;
   try {
     return (await handle.queryPermission({ mode: "readwrite" })) === "granted";
@@ -178,6 +201,32 @@ export async function restoreDesktopFolder(): Promise<DesktopFolderInfo> {
   activeHandle = handle;
   activeConnected = await checkPermission(handle);
   return getDesktopFolderInfo();
+}
+
+/** Re-read the browser's current permission for the remembered Desktop folder. */
+export async function refreshDesktopFolderInfo(): Promise<DesktopFolderInfo> {
+  if (activeHandle === null) return getDesktopFolderInfo();
+  activeConnected = await checkPermission(activeHandle);
+  return getDesktopFolderInfo();
+}
+
+/**
+ * Ask the browser not to evict local chat data when storage is tight. This is a
+ * best-effort request; chats still work when the browser declines it.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    const storage = (
+      typeof navigator === "undefined" ? undefined : navigator.storage
+    ) as Partial<StorageManager> | undefined;
+    if (storage === undefined || typeof storage.persist !== "function")
+      return false;
+    if (typeof storage.persisted === "function" && (await storage.persisted()))
+      return true;
+    return await storage.persist();
+  } catch {
+    return false;
+  }
 }
 
 export async function chooseDesktopFolder(): Promise<DesktopFolderInfo> {
@@ -200,7 +249,8 @@ export async function chooseDesktopFolder(): Promise<DesktopFolderInfo> {
   if (!activeConnected && typeof handle.requestPermission === "function") {
     // A freshly picked handle is normally already granted; ask explicitly if not.
     try {
-      activeConnected = (await handle.requestPermission({ mode: "readwrite" })) === "granted";
+      activeConnected =
+        (await handle.requestPermission({ mode: "readwrite" })) === "granted";
     } catch {
       activeConnected = false;
     }
@@ -216,7 +266,9 @@ export async function reconnectDesktopFolder(): Promise<DesktopFolderInfo> {
   if (activeConnected) return getDesktopFolderInfo();
   if (typeof activeHandle.requestPermission === "function") {
     try {
-      activeConnected = (await activeHandle.requestPermission({ mode: "readwrite" })) === "granted";
+      activeConnected =
+        (await activeHandle.requestPermission({ mode: "readwrite" })) ===
+        "granted";
     } catch {
       activeConnected = false;
     }
@@ -254,6 +306,27 @@ export function buildLabFileData(input: {
   };
 }
 
+/** Merge local and Desktop copies of chats, keeping the newest version of each id. */
+export function mergeChatRecords(
+  local: readonly ChatRecord[],
+  desktop: readonly ChatRecord[],
+): ChatRecord[] {
+  const merged = new Map<string, ChatRecord>();
+  for (const chat of local) merged.set(chat.id, chat);
+  for (const chat of desktop) {
+    const existing = merged.get(chat.id);
+    const incomingTime = chat.updatedAt ?? chat.createdAt;
+    const existingTime =
+      existing === undefined
+        ? -Infinity
+        : (existing.updatedAt ?? existing.createdAt);
+    if (existing === undefined || incomingTime >= existingTime) {
+      merged.set(chat.id, chat);
+    }
+  }
+  return [...merged.values()].sort((a, b) => a.createdAt - b.createdAt);
+}
+
 function normalizeChatRecord(value: unknown): ChatRecord | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Partial<ChatRecord>;
@@ -271,7 +344,9 @@ function normalizeChatRecord(value: unknown): ChatRecord | null {
 export async function readDesktopLabData(): Promise<LabFileData | null> {
   if (activeHandle === null || !activeConnected) return null;
   try {
-    const handle = await activeHandle.getFileHandle(XOLIO_LAB_FILE, { create: false });
+    const handle = await activeHandle.getFileHandle(XOLIO_LAB_FILE, {
+      create: false,
+    });
     const file = await handle.getFile();
     const text = await file.text();
     if (text.trim() === "") return null;
@@ -295,11 +370,19 @@ export async function readDesktopLabData(): Promise<LabFileData | null> {
       version: 1,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
       lastChatId:
-        typeof parsed.lastChatId === "string" && parsed.lastChatId !== "" ? parsed.lastChatId : null,
-      clusters: Array.isArray(parsed.clusters) ? (parsed.clusters as Cluster[]) : [],
+        typeof parsed.lastChatId === "string" && parsed.lastChatId !== ""
+          ? parsed.lastChatId
+          : null,
+      clusters: Array.isArray(parsed.clusters)
+        ? (parsed.clusters as Cluster[])
+        : [],
       chats,
-      memories: Array.isArray(parsed.memories) ? (parsed.memories as MemoryItem[]) : [],
-      sources: Array.isArray(parsed.sources) ? (parsed.sources as IndexSummary[]) : [],
+      memories: Array.isArray(parsed.memories)
+        ? (parsed.memories as MemoryItem[])
+        : [],
+      sources: Array.isArray(parsed.sources)
+        ? (parsed.sources as IndexSummary[])
+        : [],
       docs: Array.isArray(parsed.docs) ? (parsed.docs as ContextDoc[]) : [],
     };
   } catch {
@@ -332,14 +415,19 @@ export async function writeDesktopLabData(
     clusters: storedClusters,
     lastChatId,
   });
-  const handle = await activeHandle.getFileHandle(XOLIO_LAB_FILE, { create: true });
+  const handle = await activeHandle.getFileHandle(XOLIO_LAB_FILE, {
+    create: true,
+  });
   const writable = await handle.createWritable();
   await writable.write(`${JSON.stringify(data, null, 2)}\n`);
   await writable.close();
   return true;
 }
 
-export async function writeDesktopFile(filename: string, text: string): Promise<boolean> {
+export async function writeDesktopFile(
+  filename: string,
+  text: string,
+): Promise<boolean> {
   if (activeHandle === null || !activeConnected) return false;
   const safeName = filename.replace(/[\\/]/g, "-").trim();
   if (safeName === "" || safeName === "." || safeName === "..") {

@@ -1,5 +1,10 @@
 import type { ChatRecord, DesktopFolderInfo } from "../context/desktopStore";
-import type { Cluster, ContextConfig, ContextDoc, IndexSummary } from "../context/types";
+import type {
+  Cluster,
+  ContextConfig,
+  ContextDoc,
+  IndexSummary,
+} from "../context/types";
 import type { AiConfigState } from "../ai/settings";
 import type { Book } from "../lib/books";
 import type { ReaderDisplaySettings } from "../lib/display";
@@ -23,7 +28,10 @@ export interface LabPanelProps {
   readonly lastChatId: string | null;
   readonly setLastChatId: (id: string | null) => void;
   readonly desktop: DesktopFolderInfo;
+  /** Grant permission to the remembered Desktop folder, or pick one. */
   readonly connectDesktopFolder: () => Promise<void>;
+  /** Pick a different Desktop folder and merge its chats into this workspace. */
+  readonly changeDesktopFolder: () => Promise<void>;
   readonly appendChat: (chat: ChatRecord) => void;
   readonly updateChat: (chat: ChatRecord) => void;
   readonly aiForRequests: AiConfigState["config"];
@@ -36,6 +44,8 @@ export interface LabPanelProps {
   readonly theme: Theme;
   readonly toggleTheme: () => void;
   readonly displaySettings: ReaderDisplaySettings;
-  readonly updateDisplaySettings: (patch: Partial<ReaderDisplaySettings>) => void;
+  readonly updateDisplaySettings: (
+    patch: Partial<ReaderDisplaySettings>,
+  ) => void;
   readonly resetDisplaySettings: () => void;
 }

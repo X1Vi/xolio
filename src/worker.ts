@@ -1,6 +1,7 @@
 import freeBooksJson from './data/free-books.json'
 import { handleLinkFetch } from './context/server/linkFetch'
 import { handleMekoProxy } from './context/server/mekoProxy'
+import { handleOpenCodeProxy } from './context/server/opencodeProxy'
 
 interface AssetsBinding {
   fetch(request: Request): Promise<Response>
@@ -63,6 +64,9 @@ export default {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/api/context/meko/')) {
       return (await handleMekoProxy(request, url)) ?? jsonError('Not found', 404)
+    }
+    if (url.pathname.startsWith('/api/ai/opencode/')) {
+      return (await handleOpenCodeProxy(request)) ?? jsonError('Not found', 404)
     }
     if (url.pathname === '/api/context/link') {
       try {

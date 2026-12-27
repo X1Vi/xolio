@@ -1,3 +1,4 @@
+import type { ChatRecord } from "./desktopStore";
 import {
   DEFAULT_CONTEXT_CONFIG,
   type BenchBatch,
@@ -13,7 +14,7 @@ import {
 } from "./types";
 
 const DB_NAME = "xolio-context";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 export const STORE_INDEXES = "indexes";
 export const STORE_INDEX_SUMMARIES = "indexSummaries";
 export const STORE_DOCS = "docs";
@@ -22,6 +23,8 @@ export const STORE_BENCH_RUNS = "benchRuns";
 export const STORE_BENCH_BATCHES = "benchBatches";
 export const STORE_STEPS = "steps";
 export const STORE_CLUSTERS = "clusters";
+/** Local mirror of saved Lab chats so history survives even without Desktop permission. */
+export const STORE_CHATS = "chats";
 
 const CONFIG_KEY = "xolio-context-config";
 
@@ -29,7 +32,9 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
-    return Promise.reject(new Error("IndexedDB is not available in this environment."));
+    return Promise.reject(
+      new Error("IndexedDB is not available in this environment."),
+    );
   }
   if (dbPromise !== null) return dbPromise;
   dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
@@ -61,12 +66,17 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_CLUSTERS)) {
         db.createObjectStore(STORE_CLUSTERS, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(STORE_CHATS)) {
+        db.createObjectStore(STORE_CHATS, { keyPath: "id" });
+      }
     };
     request.onsuccess = () => {
       resolve(request.result);
     };
     request.onerror = () => {
-      reject(request.error ?? new Error("Could not open the context database."));
+      reject(
+        request.error ?? new Error("Could not open the context database."),
+      );
     };
   }).catch((cause: unknown) => {
     dbPromise = null;
@@ -95,7 +105,9 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
       reject(tx.error ?? new Error("Context database transaction failed."));
     };
     tx.onabort = () => {
-      reject(tx.error ?? new Error("Context database transaction was aborted."));
+      reject(
+        tx.error ?? new Error("Context database transaction was aborted."),
+      );
     };
   });
 }
@@ -128,7 +140,9 @@ async function deleteOne(storeName: string, key: IDBValidKey): Promise<void> {
 
 // ── Indexes ────────────────────────────────────────────────────────────────
 
-export async function loadIndex(sourceId: string): Promise<DocumentIndex | undefined> {
+export async function loadIndex(
+  sourceId: string,
+): Promise<DocumentIndex | undefined> {
   return (await getOne(STORE_INDEXES, sourceId)) as DocumentIndex | undefined;
 }
 
@@ -147,7 +161,8 @@ export async function listIndexSummaries(): Promise<IndexSummary[]> {
   const summaries = await getAll<IndexSummary>(STORE_INDEX_SUMMARIES);
   // Rebuild missing summaries for indexes created before summaries existed.
   const missing = (await getAll<DocumentIndex>(STORE_INDEXES)).filter(
-    (index) => !summaries.some((summary) => summary.sourceId === index.sourceId),
+    (index) =>
+      !summaries.some((summary) => summary.sourceId === index.sourceId),
   );
   for (const index of missing) {
     const summary = summarizeIndex(index);
@@ -165,7 +180,9 @@ export async function deleteIndex(sourceId: string): Promise<void> {
 // ── Context docs (uploaded markdown/txt) ──────────────────────────────────
 
 export function listDocs(): Promise<ContextDoc[]> {
-  return getAll<ContextDoc>(STORE_DOCS).then((list) => list.sort((a, b) => b.addedAt - a.addedAt));
+  return getAll<ContextDoc>(STORE_DOCS).then((list) =>
+    list.sort((a, b) => b.addedAt - a.addedAt),
+  );
 }
 
 export function putDoc(doc: ContextDoc): Promise<void> {
@@ -181,7 +198,9 @@ export async function deleteDoc(id: string): Promise<void> {
 
 export async function listClusters(): Promise<Cluster[]> {
   const clusters = await getAll<Cluster>(STORE_CLUSTERS);
-  return clusters.sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+  return clusters.sort(
+    (a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name),
+  );
 }
 
 export async function getCluster(id: string): Promise<Cluster | undefined> {
@@ -197,7 +216,9 @@ export function deleteCluster(id: string): Promise<void> {
 }
 
 /** Remove a source from every cluster without deleting the clusters or other sources. */
-export async function removeSourceFromClusters(sourceId: string): Promise<void> {
+export async function removeSourceFromClusters(
+  sourceId: string,
+): Promise<void> {
   const clusters = await listClusters();
   for (const cluster of clusters) {
     if (!cluster.sourceIds.includes(sourceId)) continue;
@@ -227,9 +248,15 @@ export async function listMemories(filter?: {
   const all = await getAll<MemoryItem>(STORE_MEMORIES);
   return all
     .filter((item) => {
-      if (filter?.scope !== undefined && item.scope !== filter.scope) return false;
-      if (filter?.sourceId !== undefined && item.sourceId !== filter.sourceId) return false;
-      if (filter?.sessionId !== undefined && item.sessionId !== filter.sessionId) return false;
+      if (filter?.scope !== undefined && item.scope !== filter.scope)
+        return false;
+      if (filter?.sourceId !== undefined && item.sourceId !== filter.sourceId)
+        return false;
+      if (
+        filter?.sessionId !== undefined &&
+        item.sessionId !== filter.sessionId
+      )
+        return false;
       return true;
     })
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -259,7 +286,9 @@ export function putBenchRun(run: BenchRunRecord): Promise<void> {
   return putOne(STORE_BENCH_RUNS, run);
 }
 
-export async function listBenchRuns(batchId: string): Promise<BenchRunRecord[]> {
+export async function listBenchRuns(
+  batchId: string,
+): Promise<BenchRunRecord[]> {
   const db = await openDatabase();
   const tx = db.transaction(STORE_BENCH_RUNS, "readonly");
   const index = tx.objectStore(STORE_BENCH_RUNS).index("batchId");
@@ -279,20 +308,43 @@ export function saveStep(id: string, value: unknown): Promise<void> {
   return putOne(STORE_STEPS, { id, value });
 }
 
+// ── Local chat mirror ──────────────────────────────────────────────────────
+
+export function listLocalChats(): Promise<ChatRecord[]> {
+  return getAll<ChatRecord>(STORE_CHATS);
+}
+
+/** Replace the local chat mirror in one transaction. */
+export async function replaceLocalChats(
+  chats: readonly ChatRecord[],
+): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORE_CHATS, "readwrite");
+  const store = tx.objectStore(STORE_CHATS);
+  store.clear();
+  for (const chat of chats) store.put(chat);
+  await transactionDone(tx);
+}
+
 // ── Config (localStorage) ──────────────────────────────────────────────────
 
 export function loadContextConfig(): ContextConfig {
   try {
     if (typeof window === "undefined") return { ...DEFAULT_CONTEXT_CONFIG };
     const raw = window.localStorage.getItem(CONFIG_KEY);
-    if (raw === null) return { ...DEFAULT_CONTEXT_CONFIG, profileId: ensureProfileId() };
+    if (raw === null)
+      return { ...DEFAULT_CONTEXT_CONFIG, profileId: ensureProfileId() };
     const parsed = JSON.parse(raw) as Partial<ContextConfig>;
     return {
       engine: parsed.engine === "meko" ? "meko" : "native",
-      mekoApiKey: typeof parsed.mekoApiKey === "string" ? parsed.mekoApiKey : "",
-      mekoAccountId: typeof parsed.mekoAccountId === "string" ? parsed.mekoAccountId : "",
-      mekoDatapackId: typeof parsed.mekoDatapackId === "string" ? parsed.mekoDatapackId : "",
-      mekoProxyUrl: typeof parsed.mekoProxyUrl === "string" ? parsed.mekoProxyUrl : "",
+      mekoApiKey:
+        typeof parsed.mekoApiKey === "string" ? parsed.mekoApiKey : "",
+      mekoAccountId:
+        typeof parsed.mekoAccountId === "string" ? parsed.mekoAccountId : "",
+      mekoDatapackId:
+        typeof parsed.mekoDatapackId === "string" ? parsed.mekoDatapackId : "",
+      mekoProxyUrl:
+        typeof parsed.mekoProxyUrl === "string" ? parsed.mekoProxyUrl : "",
       profileId:
         typeof parsed.profileId === "string" && parsed.profileId !== ""
           ? parsed.profileId

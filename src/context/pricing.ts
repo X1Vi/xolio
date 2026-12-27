@@ -13,6 +13,13 @@ export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   // DeepSeek (approximate list prices; update if your account differs)
   "deepseek-flash": { inputPerM: 0.28, cachedInputPerM: 0.028, outputPerM: 0.42 },
   "deepseek-v4-pro": { inputPerM: 0.55, cachedInputPerM: 0.055, outputPerM: 2.19 },
+  // OpenCode inference gateway list prices (opencode.ai/inference/v1/models, 27 Dec 2026)
+  "deepseek-v4.1-flash": { inputPerM: 0.12, cachedInputPerM: 0.0024, outputPerM: 0.48 },
+  "glm-5.3": { inputPerM: 0.56, outputPerM: 1.76 },
+  "glm-5.3-flash": { inputPerM: 0.15, outputPerM: 0.5 },
+  "kimi-k3": { inputPerM: 3, outputPerM: 15 },
+  "minimax-m3": { inputPerM: 0.3, outputPerM: 1.2 },
+  "qwen3.8-max": { inputPerM: 2, outputPerM: 6 },
   // Common OpenAI / Anthropic / Google / OpenRouter reference estimates
   "gpt-4o-mini": { inputPerM: 0.15, cachedInputPerM: 0.075, outputPerM: 0.6 },
   "gpt-4o": { inputPerM: 2.5, cachedInputPerM: 1.25, outputPerM: 10 },

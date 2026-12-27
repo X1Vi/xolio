@@ -85,6 +85,13 @@ describe('validateConfig', () => {
     expect(validateConfig(config)).toBeNull();
   });
 
+  it('accepts OpenCode with just an oc_sk key', () => {
+    expect(validateConfig({ ...defaultConfig(), providerId: 'opencode' })).toMatch(/API key/);
+    expect(
+      validateConfig({ ...defaultConfig(), providerId: 'opencode', apiKey: 'oc_sk_test' }),
+    ).toBeNull();
+  });
+
   it('does not require a key for Ollama', () => {
     expect(validateConfig({ ...defaultConfig(), providerId: 'ollama' })).toBeNull();
   });

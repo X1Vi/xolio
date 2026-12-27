@@ -67,6 +67,7 @@ function renderLibrary(
       onAddFile={() => undefined}
       onAddViaPicker={() => undefined}
       onShowFreeBooks={() => undefined}
+      onBrowseFolder={() => undefined}
     />,
   );
 }

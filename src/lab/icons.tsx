@@ -123,6 +123,19 @@ export const FileText = createIcon(
     <path d="M14 2v6h6M8 13h8M8 17h6" />
   </>,
 );
+export const FolderOpen = createIcon(
+  <>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3Z" />
+    <path d="M3 10h18l-2 9a2 2 0 0 1-2 1.6H7A2 2 0 0 1 5 19Z" />
+  </>,
+);
+export const History = createIcon(
+  <>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+    <path d="M12 7v5l3 2" />
+  </>,
+);
 export const FlaskConical = createIcon(
   <>
     <path d="M9 3h6M10 3v6.5L4.7 18.8A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.8-2.2L14 9.5V3" />
@@ -189,7 +202,9 @@ export const Sparkles = createIcon(
     <path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" />
   </>,
 );
-export const Square = createIcon(<rect x="4" y="4" width="16" height="16" rx="2" />);
+export const Square = createIcon(
+  <rect x="4" y="4" width="16" height="16" rx="2" />,
+);
 export const Table2 = createIcon(
   <>
     <rect x="3" y="4" width="18" height="16" rx="2" />

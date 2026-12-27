@@ -3,6 +3,7 @@ export type ProviderId =
   | 'anthropic'
   | 'google'
   | 'deepseek'
+  | 'opencode'
   | 'openrouter'
   | 'groq'
   | 'xai'

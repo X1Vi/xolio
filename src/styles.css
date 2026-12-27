@@ -2033,3 +2033,35 @@ a:focus-visible {
     border-bottom: 1px solid var(--border);
   }
 }
+
+/* Folder scan (read-only directory browser) */
+
+.folder-browser .library-item-actions button {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  color: var(--accent-strong);
+}
+
+.folder-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.folder-paths {
+  max-width: 76rem;
+  margin: 2rem auto 0;
+}
+
+.folder-json {
+  max-height: 26rem;
+  margin: 0;
+  padding: 1rem 1.1rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-muted);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .72rem;
+  line-height: 1.5;
+  white-space: pre;
+}

@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { handleLinkFetch } from './src/context/server/linkFetch';
 import { handleMekoProxy } from './src/context/server/mekoProxy';
+import { handleOpenCodeProxy } from './src/context/server/opencodeProxy';
 
 // Minimal Node HTTP shapes for the Vite middleware. Node's global types are
 // intentionally not part of this project's tsconfig.
@@ -16,7 +17,10 @@ interface DevProxyRequest {
 
 interface DevProxyResponse {
   statusCode: number;
+  readonly writableEnded?: boolean;
   setHeader(name: string, value: string): void;
+  write(chunk: Uint8Array): void;
+  once?(event: 'close', listener: () => void): void;
   end(body?: Uint8Array): void;
 }
 
@@ -86,6 +90,81 @@ export default defineConfig({
                     JSON.stringify({ error: { message: 'Link fetch service unavailable.' } }),
                   ),
                 );
+              }
+              return;
+            }
+            if (requestUrl.startsWith('/api/ai/opencode/')) {
+              // Stream the upstream response so streamed OpenCode answers reach
+              // the browser as they arrive instead of waiting for the full text.
+              try {
+                const hostHeader = req.headers['host'];
+                const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader) ?? '127.0.0.1';
+                const url = new URL(requestUrl, `http://${host}`);
+                const headers = new Headers();
+                for (const [key, value] of Object.entries(req.headers)) {
+                  if (value === undefined) continue;
+                  if (Array.isArray(value)) {
+                    for (const item of value) headers.append(key, item);
+                  } else {
+                    headers.set(key, value);
+                  }
+                }
+                const hasBody = req.method !== undefined && req.method !== 'GET' && req.method !== 'HEAD';
+                const chunks: Uint8Array<ArrayBuffer>[] = [];
+                if (hasBody) {
+                  await new Promise<void>((resolve, reject) => {
+                    req.on('data', (chunk) => {
+                      chunks.push(new Uint8Array(chunk));
+                    });
+                    req.on('end', () => {
+                      resolve();
+                    });
+                    req.on('error', reject);
+                  });
+                }
+                const controller = new AbortController();
+                res.once?.('close', () => {
+                  if (res.writableEnded !== true) controller.abort();
+                });
+                const request = new Request(url, {
+                  method: req.method ?? 'GET',
+                  headers,
+                  signal: controller.signal,
+                  ...(hasBody ? { body: new Blob(chunks) } : {}),
+                });
+                const response = await handleOpenCodeProxy(request);
+                if (response === null) {
+                  next();
+                  return;
+                }
+                res.statusCode = response.status;
+                response.headers.forEach((value, key) => {
+                  res.setHeader(key, value);
+                });
+                if (response.body === null) {
+                  res.end();
+                  return;
+                }
+                const reader = response.body.getReader();
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  if (res.writableEnded !== true) res.write(value);
+                }
+                if (res.writableEnded !== true) res.end();
+              } catch (cause) {
+                server.config.logger.error(`OpenCode dev proxy failed: ${String(cause)}`);
+                if (res.writableEnded !== true) {
+                  res.statusCode = 502;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(
+                    new TextEncoder().encode(
+                      JSON.stringify({
+                        error: { type: 'upstream_error', message: 'OpenCode proxy failed.' },
+                      }),
+                    ),
+                  );
+                }
               }
               return;
             }

@@ -12,6 +12,8 @@ export interface LabUiState {
   readonly lastTab: LabTabId;
   /** Selected concept clusters for the next/current question. */
   readonly clusterIds: readonly string[];
+  /** Previous saved chats to include as context for future questions. */
+  readonly contextChatIds: readonly string[];
   /** Whether new questions should use the provider's online search tool. */
   readonly webSearch: boolean;
 }
@@ -49,7 +51,9 @@ function readStored(): Record<string, unknown> {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw === null) return {};
     const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : {};
   } catch {
     return {};
   }
@@ -61,13 +65,16 @@ export function createSessionId(): string {
 
 export function loadLabUiState(): LabUiState {
   const raw = readStored();
-  const currentVersion = typeof raw["version"] === "number" ? raw["version"] : 1;
+  const currentVersion =
+    typeof raw["version"] === "number" ? raw["version"] : 1;
   const migrated = currentVersion >= STATE_VERSION;
-  let sessionId = typeof raw["sessionId"] === "string" ? raw["sessionId"].trim() : "";
+  let sessionId =
+    typeof raw["sessionId"] === "string" ? raw["sessionId"].trim() : "";
   if (sessionId === "") {
     try {
       if (typeof window !== "undefined") {
-        sessionId = window.sessionStorage.getItem(LEGACY_SESSION_KEY)?.trim() ?? "";
+        sessionId =
+          window.sessionStorage.getItem(LEGACY_SESSION_KEY)?.trim() ?? "";
       }
     } catch {
       sessionId = "";
@@ -76,14 +83,23 @@ export function loadLabUiState(): LabUiState {
   if (sessionId === "") sessionId = createSessionId();
   return {
     lastChatId:
-      typeof raw["lastChatId"] === "string" && raw["lastChatId"] !== "" ? raw["lastChatId"] : null,
+      typeof raw["lastChatId"] === "string" && raw["lastChatId"] !== ""
+        ? raw["lastChatId"]
+        : null,
     mode: migrated && isAgentMode(raw["mode"]) ? raw["mode"] : "tutor",
-    engineOverride: isEngineKind(raw["engineOverride"]) ? raw["engineOverride"] : null,
+    engineOverride: isEngineKind(raw["engineOverride"])
+      ? raw["engineOverride"]
+      : null,
     useMemory: migrated ? raw["useMemory"] === true : false,
     sessionId,
     lastTab: isLabTab(raw["lastTab"]) ? raw["lastTab"] : "sources",
     clusterIds: Array.isArray(raw["clusterIds"])
       ? raw["clusterIds"].filter((id): id is string => typeof id === "string")
+      : [],
+    contextChatIds: Array.isArray(raw["contextChatIds"])
+      ? raw["contextChatIds"].filter(
+          (id): id is string => typeof id === "string",
+        )
       : [],
     webSearch: raw["webSearch"] === true,
   };

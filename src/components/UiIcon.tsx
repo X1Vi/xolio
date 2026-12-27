@@ -5,6 +5,7 @@ interface UiIconProps {
     | 'arrow-left'
     | 'bookmark'
     | 'books'
+    | 'folder'
     | 'grid'
     | 'highlight'
     | 'library'
@@ -26,6 +27,7 @@ const paths: Record<UiIconProps['name'], ReactNode> = {
   'arrow-left': <path d="m15 18-6-6 6-6" />,
   bookmark: <path d="M6 4.8A1.8 1.8 0 0 1 7.8 3h8.4A1.8 1.8 0 0 1 18 4.8V21l-6-3.6L6 21Z" />,
   books: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H10v16H6.5A2.5 2.5 0 0 0 4 21.5Z" /><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H14v16h3.5a2.5 2.5 0 0 1 2.5 2.5Z" /></>,
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
   highlight: <><path d="m9 11 4 4L21 7l-4-4Z" /><path d="m6 14-3 7 7-3" /><path d="M14 19h7" /></>,
   library: <><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" /></>,

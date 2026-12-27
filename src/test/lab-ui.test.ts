@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { ChatRecord } from "../context/desktopStore";
 import type { AiConfig } from "../ai/types";
 import { resolveLabAiConfig } from "../lab/aiConfig";
-import { loadLabAiMemory, rememberLabAiKey, saveLabAiMemory } from "../lab/labAiMemory";
+import {
+  loadLabAiMemory,
+  rememberLabAiKey,
+  saveLabAiMemory,
+} from "../lab/labAiMemory";
 import { loadLabUiState, saveLabUiState } from "../lab/labUiState";
 import { chatToMarkdown, markdownFilename } from "../lab/markdownExport";
 import { parseFollowUpQuestions } from "../lab/recommendations";
@@ -41,12 +45,12 @@ const chat: ChatRecord = {
 
 describe("Lab UI helpers", () => {
   it("uses the Reader API key by default and switches to an explicitly enabled Lab override", () => {
-    expect(resolveLabAiConfig(readerConfig, false, "lab-runtime-key").apiKey).toBe(
-      "reader-runtime-key",
-    );
-    expect(resolveLabAiConfig(readerConfig, true, "lab-runtime-key").apiKey).toBe(
-      "lab-runtime-key",
-    );
+    expect(
+      resolveLabAiConfig(readerConfig, false, "lab-runtime-key").apiKey,
+    ).toBe("reader-runtime-key");
+    expect(
+      resolveLabAiConfig(readerConfig, true, "lab-runtime-key").apiKey,
+    ).toBe("lab-runtime-key");
   });
 
   it("parses and de-duplicates AI follow-up questions", () => {
@@ -55,10 +59,11 @@ describe("Lab UI helpers", () => {
         '```json\n{"questions":["What changes?","What changes?","Why does this matter?"]}\n```',
       ),
     ).toEqual(["What changes?", "Why does this matter?"]);
-    expect(parseFollowUpQuestions("- What is the next step?\n2. How does it compare?")).toEqual([
-      "What is the next step?",
-      "How does it compare?",
-    ]);
+    expect(
+      parseFollowUpQuestions(
+        "- What is the next step?\n2. How does it compare?",
+      ),
+    ).toEqual(["What is the next step?", "How does it compare?"]);
   });
 
   it("remembers provider/model preferences and keys per provider", () => {
@@ -90,6 +95,7 @@ describe("Lab UI helpers", () => {
       sessionId: "session-9",
       lastTab: "ask",
       clusterIds: ["cluster-1"],
+      contextChatIds: ["chat-1", "chat-2"],
       webSearch: true,
     });
     const loaded = loadLabUiState();
@@ -100,6 +106,7 @@ describe("Lab UI helpers", () => {
     expect(loaded.sessionId).toBe("session-9");
     expect(loaded.lastTab).toBe("ask");
     expect(loaded.clusterIds).toEqual(["cluster-1"]);
+    expect(loaded.contextChatIds).toEqual(["chat-1", "chat-2"]);
     expect(loaded.webSearch).toBe(true);
     window.localStorage.clear();
   });

@@ -15,8 +15,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   chooseDesktopFolder,
   getDesktopFolderInfo,
+  mergeChatRecords,
   readDesktopLabData,
   reconnectDesktopFolder,
+  refreshDesktopFolderInfo,
+  requestPersistentStorage,
   restoreDesktopFolder,
   writeDesktopLabData,
   type ChatRecord,
@@ -25,13 +28,25 @@ import {
 import { restoreContextSnapshot } from "../context/service";
 import {
   listClusters,
+  listLocalChats,
   loadContextConfig,
   listIndexSummaries,
+  replaceLocalChats,
   saveContextConfig,
 } from "../context/store";
-import type { Cluster, ContextConfig, ContextDoc, IndexSummary } from "../context/types";
+import type {
+  Cluster,
+  ContextConfig,
+  ContextDoc,
+  IndexSummary,
+} from "../context/types";
 import { errorMessage } from "../context/util";
-import { loadLabAiMemory, rememberLabAiKey, saveLabAiMemory, type LabAiMemory } from "./labAiMemory";
+import {
+  loadLabAiMemory,
+  rememberLabAiKey,
+  saveLabAiMemory,
+  type LabAiMemory,
+} from "./labAiMemory";
 import { loadLabUiState, saveLabUiState } from "./labUiState";
 import { useAiConfig } from "../ai/settings";
 import type { AiConfig } from "../ai/types";
@@ -119,19 +134,25 @@ export function LabApp(props: LabAppProps) {
     return memory;
   });
   const labProvider = aiMemory.providerId ?? readerAi.config.providerId;
-  const labModel = aiMemory.providerId !== null ? aiMemory.model : readerAi.config.model;
-  const labBaseUrl = aiMemory.providerId !== null ? aiMemory.baseUrl : readerAi.config.baseUrl;
+  const labModel =
+    aiMemory.providerId !== null ? aiMemory.model : readerAi.config.model;
+  const labBaseUrl =
+    aiMemory.providerId !== null ? aiMemory.baseUrl : readerAi.config.baseUrl;
   const [separateAiKey, setSeparateAiKeyState] = useState(() => {
     const legacy = readLocalValue(LAB_AI_OVERRIDE_KEY);
     if (legacy !== "") return legacy;
     return loadLabAiMemory().keysByProvider[labProvider] ?? "";
   });
-  const [useSeparateAiKey, setUseSeparateAiKeyState] = useState(readSeparateAiKeyEnabled);
+  const [useSeparateAiKey, setUseSeparateAiKeyState] = useState(
+    readSeparateAiKeyEnabled,
+  );
   const [readingDoc, setReadingDoc] = useState<ContextDoc | null>(null);
   const [readingBook, setReadingBook] = useState<Book | null>(null);
   const providerKey =
     aiMemory.keysByProvider[labProvider] ??
-    (readerAi.config.providerId === labProvider ? readerAi.config.apiKey.trim() : "");
+    (readerAi.config.providerId === labProvider
+      ? readerAi.config.apiKey.trim()
+      : "");
   const trimmedSeparateKey = separateAiKey.trim();
   const resolvedApiKey = useSeparateAiKey
     ? trimmedSeparateKey || providerKey
@@ -143,14 +164,20 @@ export function LabApp(props: LabAppProps) {
     apiKey: resolvedApiKey,
     remember: readerAi.config.remember,
   };
-  const [contextConfig, setContextConfigState] = useState<ContextConfig>(() => loadContextConfig());
+  const [contextConfig, setContextConfigState] = useState<ContextConfig>(() =>
+    loadContextConfig(),
+  );
   const [summaries, setSummaries] = useState<IndexSummary[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [chats, setChats] = useState<readonly ChatRecord[]>([]);
+  const [chatsLoaded, setChatsLoaded] = useState(false);
+  const localSaveWarned = useRef(false);
   const [lastChatId, setLastChatIdState] = useState<string | null>(
     () => loadLabUiState().lastChatId,
   );
-  const [desktop, setDesktop] = useState<DesktopFolderInfo>(() => getDesktopFolderInfo());
+  const [desktop, setDesktop] = useState<DesktopFolderInfo>(() =>
+    getDesktopFolderInfo(),
+  );
   const [tab, setTab] = useState<LabTab>(readInitialTab);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeTimer = useRef<number | null>(null);
@@ -161,21 +188,26 @@ export function LabApp(props: LabAppProps) {
 
   useEffect(
     () => () => {
-      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+      if (noticeTimer.current !== null)
+        window.clearTimeout(noticeTimer.current);
     },
     [],
   );
 
-  const notify = useCallback((message: string, tone: NoticeTone = "info"): void => {
-    setNotice({ id: Date.now(), message, tone });
-    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(
-      () => {
-        setNotice(null);
-      },
-      tone === "error" ? 9_000 : 5_000,
-    );
-  }, [setNotice]);
+  const notify = useCallback(
+    (message: string, tone: NoticeTone = "info"): void => {
+      setNotice({ id: Date.now(), message, tone });
+      if (noticeTimer.current !== null)
+        window.clearTimeout(noticeTimer.current);
+      noticeTimer.current = window.setTimeout(
+        () => {
+          setNotice(null);
+        },
+        tone === "error" ? 9_000 : 5_000,
+      );
+    },
+    [setNotice],
+  );
 
   const refreshSources = useCallback(async (): Promise<void> => {
     setSummaries(await listIndexSummaries());
@@ -192,14 +224,22 @@ export function LabApp(props: LabAppProps) {
         if (!cancelled) setSummaries(list);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) notify(errorMessage(cause, "Could not read indexed sources."), "error");
+        if (!cancelled)
+          notify(
+            errorMessage(cause, "Could not read indexed sources."),
+            "error",
+          );
       });
     listClusters()
       .then((list) => {
         if (!cancelled) setClusters(list);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) notify(errorMessage(cause, "Could not read concept clusters."), "error");
+        if (!cancelled)
+          notify(
+            errorMessage(cause, "Could not read concept clusters."),
+            "error",
+          );
       });
     return () => {
       cancelled = true;
@@ -209,16 +249,17 @@ export function LabApp(props: LabAppProps) {
   useEffect(() => {
     let cancelled = false;
     const restore = async (): Promise<void> => {
+      const localChats = await listLocalChats().catch(() => []);
       const info = await restoreDesktopFolder();
-      let storedChats: readonly ChatRecord[] = [];
+      let mergedChats = mergeChatRecords(localChats, []);
       let fileLastChatId: string | null = null;
       let restoredSummaries: IndexSummary[] | null = null;
       let restoredClusters: Cluster[] | null = null;
       if (info.connected) {
         const data = await readDesktopLabData();
-        storedChats = data?.chats ?? [];
-        fileLastChatId = data?.lastChatId ?? null;
         if (data !== null) {
+          mergedChats = mergeChatRecords(localChats, data.chats);
+          fileLastChatId = data.lastChatId ?? null;
           await restoreContextSnapshot({
             docs: data.docs,
             memories: data.memories,
@@ -230,33 +271,85 @@ export function LabApp(props: LabAppProps) {
       }
       if (cancelled) return;
       setDesktop(info);
-      if (storedChats.length > 0) setChats(storedChats);
+      setChats(mergedChats);
+      if (mergedChats.length > 0) {
+        await replaceLocalChats(mergedChats).catch(() => undefined);
+      }
       if (restoredSummaries !== null) setSummaries(restoredSummaries);
       if (restoredClusters !== null) setClusters(restoredClusters);
-      if (fileLastChatId !== null && storedChats.some((chat) => chat.id === fileLastChatId)) {
+      if (
+        fileLastChatId !== null &&
+        mergedChats.some((chat) => chat.id === fileLastChatId)
+      ) {
         setLastChatIdState((current) => current ?? fileLastChatId);
       }
     };
-    restore().catch((cause: unknown) => {
-      if (!cancelled) notify(errorMessage(cause, "Could not restore the Desktop folder."), "error");
-    });
+    restore()
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          notify(
+            errorMessage(cause, "Could not restore the Desktop folder."),
+            "error",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setChatsLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
   }, [notify]);
 
   useEffect(() => {
-    if (!desktop.connected) return;
-    let cancelled = false;
-    writeDesktopLabData(chats, summaries, lastChatId, clusters).catch((cause: unknown) => {
-      if (!cancelled) {
-        notify(errorMessage(cause, "Could not save chats to the Desktop file."), "error");
-      }
+    if (!chatsLoaded) return;
+    replaceLocalChats(chats).catch((cause: unknown) => {
+      if (localSaveWarned.current) return;
+      localSaveWarned.current = true;
+      notify(
+        errorMessage(
+          cause,
+          "Could not keep a local copy of chats in this browser.",
+        ),
+        "error",
+      );
     });
+  }, [chats, chatsLoaded, notify]);
+
+  useEffect(() => {
+    if (!desktop.connected || !chatsLoaded) return;
+    let cancelled = false;
+    writeDesktopLabData(chats, summaries, lastChatId, clusters)
+      .then((written) => {
+        if (cancelled || written) return;
+        return refreshDesktopFolderInfo().then((info) => {
+          if (!cancelled) setDesktop(info);
+        });
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        refreshDesktopFolderInfo()
+          .then((info) => {
+            if (!cancelled) setDesktop(info);
+          })
+          .catch(() => undefined);
+        notify(
+          `${errorMessage(cause, "Could not save chats to the Desktop file.")} Chats are still kept in this browser.`,
+          "error",
+        );
+      });
     return () => {
       cancelled = true;
     };
-  }, [chats, clusters, desktop.connected, lastChatId, notify, summaries]);
+  }, [
+    chats,
+    chatsLoaded,
+    clusters,
+    desktop.connected,
+    lastChatId,
+    notify,
+    summaries,
+  ]);
 
   useEffect(() => {
     saveLabUiState({ lastChatId });
@@ -274,17 +367,21 @@ export function LabApp(props: LabAppProps) {
     setContextConfigState(next);
   }, []);
 
-  const setSeparateAiKey = useCallback((key: string): void => {
-    setSeparateAiKeyState(key);
-    const updated = rememberLabAiKey(labProvider, key);
-    setAiMemory(updated);
-    try {
-      if (key.trim() === "") window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
-      else window.localStorage.setItem(LAB_AI_OVERRIDE_KEY, key);
-    } catch {
-      // The key remains usable for this page session when storage is unavailable.
-    }
-  }, [labProvider]);
+  const setSeparateAiKey = useCallback(
+    (key: string): void => {
+      setSeparateAiKeyState(key);
+      const updated = rememberLabAiKey(labProvider, key);
+      setAiMemory(updated);
+      try {
+        if (key.trim() === "")
+          window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
+        else window.localStorage.setItem(LAB_AI_OVERRIDE_KEY, key);
+      } catch {
+        // The key remains usable for this page session when storage is unavailable.
+      }
+    },
+    [labProvider],
+  );
 
   const updateLabAiConfig = useCallback(
     (patch: Partial<AiConfig>): void => {
@@ -293,7 +390,8 @@ export function LabApp(props: LabAppProps) {
       const providerChanged =
         patch.providerId !== undefined && patch.providerId !== currentProvider;
       const nextProvider = patch.providerId ?? currentProvider;
-      const currentModel = memory.providerId !== null ? memory.model : readerAi.config.model;
+      const currentModel =
+        memory.providerId !== null ? memory.model : readerAi.config.model;
       const currentBaseUrl =
         memory.providerId !== null ? memory.baseUrl : readerAi.config.baseUrl;
       let nextModel: string;
@@ -326,7 +424,8 @@ export function LabApp(props: LabAppProps) {
         const nextKey = saved.keysByProvider[nextProvider] ?? "";
         setSeparateAiKeyState(nextKey);
         try {
-          if (nextKey === "") window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
+          if (nextKey === "")
+            window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
           else window.localStorage.setItem(LAB_AI_OVERRIDE_KEY, nextKey);
         } catch {
           // The key remains usable for this page session when storage is unavailable.
@@ -337,20 +436,26 @@ export function LabApp(props: LabAppProps) {
         const updated = rememberLabAiKey(nextProvider, patch.apiKey);
         setAiMemory(updated);
         try {
-          if (patch.apiKey.trim() === "") window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
+          if (patch.apiKey.trim() === "")
+            window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
           else window.localStorage.setItem(LAB_AI_OVERRIDE_KEY, patch.apiKey);
         } catch {
           // The key remains usable for this page session when storage is unavailable.
         }
       }
     },
-    [readerAi.config.baseUrl, readerAi.config.model, readerAi.config.providerId],
+    [
+      readerAi.config.baseUrl,
+      readerAi.config.model,
+      readerAi.config.providerId,
+    ],
   );
 
   const setUseSeparateAiKey = useCallback((enabled: boolean): void => {
     setUseSeparateAiKeyState(enabled);
     try {
-      if (enabled) window.localStorage.setItem(LAB_AI_OVERRIDE_ENABLED_KEY, "true");
+      if (enabled)
+        window.localStorage.setItem(LAB_AI_OVERRIDE_ENABLED_KEY, "true");
       else window.localStorage.removeItem(LAB_AI_OVERRIDE_ENABLED_KEY);
     } catch {
       // The choice remains usable for this page session when storage is unavailable.
@@ -358,7 +463,11 @@ export function LabApp(props: LabAppProps) {
   }, []);
 
   const updateChat = useCallback((chat: ChatRecord): void => {
-    setChats((previous) => previous.map((item) => (item.id === chat.id ? chat : item)));
+    setChats((previous) =>
+      previous.map((item) =>
+        item.id === chat.id ? { ...chat, updatedAt: Date.now() } : item,
+      ),
+    );
   }, []);
 
   const goTab = useCallback((next: LabTab): void => {
@@ -367,27 +476,19 @@ export function LabApp(props: LabAppProps) {
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("tab", next);
-      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      window.history.replaceState(
+        null,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
     } catch {
       // URL update is a convenience only
     }
   }, []);
 
-  const connectDesktopFolder = useCallback(async (): Promise<void> => {
-    try {
-      let info = getDesktopFolderInfo();
-      if (!info.supported) {
-        notify(
-          "This browser cannot access Desktop folders. Use Chrome or Edge on localhost or HTTPS.",
-          "error",
-        );
-        return;
-      }
-      if (info.needsPermission) info = await reconnectDesktopFolder();
-      if (!info.connected) info = await chooseDesktopFolder();
-      if (!info.connected) return;
+  const applyDesktopFolder = useCallback(
+    async (info: DesktopFolderInfo): Promise<void> => {
       const data = await readDesktopLabData();
-      const storedChats = data?.chats ?? [];
       if (data !== null) {
         await restoreContextSnapshot({
           docs: data.docs,
@@ -395,23 +496,73 @@ export function LabApp(props: LabAppProps) {
           clusters: data.clusters ?? [],
         });
       }
-      const merged = new Map<string, ChatRecord>();
-      for (const item of storedChats) merged.set(item.id, item);
-      for (const item of chats) merged.set(item.id, item);
-      const nextChats = [...merged.values()].sort((a, b) => a.createdAt - b.createdAt);
-      setDesktop(info);
+      const nextChats = mergeChatRecords(chats, data?.chats ?? []);
       setChats(nextChats);
+      setDesktop(info);
+      await replaceLocalChats(nextChats).catch(() => undefined);
       await refreshSources();
       await refreshClusters();
+      void requestPersistentStorage();
       notify(
-        `Desktop folder “${info.folderName}” connected — chats and context are saved to xolio-lab.json.`,
+        `Desktop folder “${info.folderName}” ready — chats and context are saved to xolio-lab.json.`,
         "success",
       );
+    },
+    [chats, notify, refreshClusters, refreshSources],
+  );
+
+  const connectDesktopFolder = useCallback(async (): Promise<void> => {
+    try {
+      const info = getDesktopFolderInfo();
+      if (!info.supported) {
+        notify(
+          "This browser cannot access Desktop folders. Use Chrome or Edge on localhost or HTTPS.",
+          "error",
+        );
+        return;
+      }
+      if (info.connected) {
+        notify(`Chats are already saved to “${info.folderName}”.`, "info");
+        return;
+      }
+      let ready = info;
+      if (info.needsPermission) {
+        ready = await reconnectDesktopFolder();
+        if (!ready.connected) {
+          setDesktop(ready);
+          notify(
+            "Desktop permission was not granted. Click Allow when your browser asks, or choose a folder again.",
+            "error",
+          );
+          return;
+        }
+      } else {
+        ready = await chooseDesktopFolder();
+      }
+      if (!ready.connected) return;
+      await applyDesktopFolder(ready);
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      notify(errorMessage(cause, "Could not connect the Desktop folder."), "error");
+      notify(
+        errorMessage(cause, "Could not connect the Desktop folder."),
+        "error",
+      );
     }
-  }, [chats, notify, refreshClusters, refreshSources]);
+  }, [applyDesktopFolder, notify]);
+
+  const changeDesktopFolder = useCallback(async (): Promise<void> => {
+    try {
+      const info = await chooseDesktopFolder();
+      if (!info.connected) return;
+      await applyDesktopFolder(info);
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
+      notify(
+        errorMessage(cause, "Could not change the Desktop folder."),
+        "error",
+      );
+    }
+  }, [applyDesktopFolder, notify]);
 
   const appendChat = useCallback((chat: ChatRecord): void => {
     setChats((previous) => [...previous, chat]);
@@ -438,6 +589,7 @@ export function LabApp(props: LabAppProps) {
     setLastChatId,
     desktop,
     connectDesktopFolder,
+    changeDesktopFolder,
     appendChat,
     updateChat,
     aiForRequests,
@@ -454,7 +606,10 @@ export function LabApp(props: LabAppProps) {
     resetDisplaySettings,
   };
 
-  const modelLabel = labAi.config.model.trim() !== "" ? labAi.config.model.trim() : "default model";
+  const modelLabel =
+    labAi.config.model.trim() !== ""
+      ? labAi.config.model.trim()
+      : "default model";
 
   return (
     <div className={`lab-app ${tab === "ask" ? "lab-app-ask" : ""}`}>
@@ -474,10 +629,16 @@ export function LabApp(props: LabAppProps) {
               {labAi.config.providerId} · {modelLabel}
             </span>
             <span className="lab-chip lab-chip-hide-sm">
-              {contextConfig.engine === "meko" ? "Meko engine" : "Native engine"} ·{" "}
-              {summaries.length} source{summaries.length === 1 ? "" : "s"}
+              {contextConfig.engine === "meko"
+                ? "Meko engine"
+                : "Native engine"}{" "}
+              · {summaries.length} source{summaries.length === 1 ? "" : "s"}
             </span>
-            <button type="button" className="lab-btn lab-btn-quiet" onClick={toggleTheme}>
+            <button
+              type="button"
+              className="lab-btn lab-btn-quiet"
+              onClick={toggleTheme}
+            >
               {theme === "dark" ? "Light mode" : "Dark mode"}
             </button>
             <a className="lab-btn lab-btn-quiet" href={readerHref}>
@@ -514,11 +675,13 @@ export function LabApp(props: LabAppProps) {
       <main className={`lab-main ${tab === "ask" ? "lab-main-ask" : ""}`}>
         <div className="lab-intro">
           <p>
-            <strong>Xolio 2.0 lab</strong> — index whole books and multiple Markdown context
-            documents, read the rendered context alongside the agents, and chat with three
-            shared-memory agents with full audit traces. Chats, memories, and context links are
-            saved to a file in a folder you pick on your Desktop. Everything runs with your own API
-            keys, stored only in this browser.
+            <strong>Xolio 2.0 lab</strong> — index whole books and multiple
+            Markdown context documents, read the rendered context alongside the
+            agents, and chat with three shared-memory agents with full audit
+            traces. Chats are kept in this browser and saved to a file in a
+            folder you pick on your Desktop; pick earlier chats to include as
+            context for new questions. Everything runs with your own API keys,
+            stored only in this browser.
           </p>
         </div>
 
@@ -551,8 +714,9 @@ export function LabApp(props: LabAppProps) {
 
         <footer className="lab-footer">
           <span>
-            <BookOpen size={14} /> Xolio Lab · original books and documents stay separate from
-            derived indexes and memories · chats saved to your Desktop folder
+            <BookOpen size={14} /> Xolio Lab · original books and documents stay
+            separate from derived indexes and memories · chats saved to your
+            Desktop folder
           </span>
           <span className="lab-footer-note">
             <XCircle size={13} /> No API keys are bundled with this app.

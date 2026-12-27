@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
+import { FolderBrowser } from './components/FolderBrowser';
 import { FreeBooksPanel } from './components/FreeBooksPanel';
 import { Library } from './components/Library';
 import { ReaderShell } from './components/ReaderShell';
 import { useTheme } from './hooks/useTheme';
 import { loadBook, type Book } from './lib/books';
 import { deleteLibraryEntry, getAllLibraryEntries, putLibraryEntry } from './lib/db';
-import { canPickFiles, pickBookHandle, type LibraryEntry } from './lib/library';
+import { canPickFiles, createId, pickBookHandle, type LibraryEntry } from './lib/library';
 import { createCopyEntry, createHandleEntry, openEntry, saveNewEntry, type NewLibraryEntry } from './lib/libraryOps';
 import { filesFromLaunch } from './lib/launch';
 import { removeMarks } from './lib/marks';
@@ -31,6 +32,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [freeBooksOpen, setFreeBooksOpen] = useState(false);
+  const [folderOpen, setFolderOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
 
   const refresh = useCallback(async () => {
@@ -126,6 +128,20 @@ export function App() {
     });
   }, [addFromFile]);
 
+  const openScannedFile = useCallback(
+    async (file: File) => {
+      setError(null);
+      try {
+        const book = await loadBook(file);
+        openBook(createId(), book);
+      } catch (cause) {
+        setError(describeError(cause));
+        throw cause instanceof Error ? cause : new Error('Could not open this file.');
+      }
+    },
+    [openBook],
+  );
+
   const addViaPicker = useCallback(async () => {
     setError(null);
     try {
@@ -207,6 +223,18 @@ export function App() {
       );
     }
 
+    if (folderOpen) {
+      return (
+        <FolderBrowser
+          onOpen={openScannedFile}
+          onClose={() => {
+            setFolderOpen(false);
+            setError(null);
+          }}
+        />
+      );
+    }
+
     return (
       <Library
         entries={entries}
@@ -226,6 +254,9 @@ export function App() {
         onToggleFavorite={toggleFavorite}
         onShowFreeBooks={() => {
           setFreeBooksOpen(true);
+        }}
+        onBrowseFolder={() => {
+          setFolderOpen(true);
         }}
       />
     );

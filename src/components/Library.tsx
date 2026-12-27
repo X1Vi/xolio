@@ -93,6 +93,7 @@ interface LibraryProps {
   readonly onAddFile: (file: File) => void;
   readonly onAddViaPicker: () => void;
   readonly onShowFreeBooks: () => void;
+  readonly onBrowseFolder: () => void;
 }
 
 function formatBytes(size: number): string {
@@ -125,6 +126,7 @@ export function Library(props: LibraryProps) {
     onAddFile,
     onAddViaPicker,
     onShowFreeBooks,
+    onBrowseFolder,
   } = props;
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -284,6 +286,9 @@ export function Library(props: LibraryProps) {
           </div>
           <button type="button" className="icon-button" onClick={onShowFreeBooks}>
             <UiIcon name="library" /> Free books
+          </button>
+          <button type="button" className="icon-button" onClick={onBrowseFolder}>
+            <UiIcon name="folder" /> Browse folder
           </button>
           <a href="/lab" className="icon-button" title="Open Xolio 2.0 Lab">
             <UiIcon name="sparkles" /><span className="control-label">Lab</span>

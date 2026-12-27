@@ -17,6 +17,15 @@ export interface ProviderPreset {
   readonly corsNote?: string;
 }
 
+/**
+ * OpenCode's inference gateway serves an OpenAI-compatible Chat Completions API,
+ * but it does not send CORS headers for browser POST requests. Xolio therefore
+ * talks to its own same-origin proxy route, which forwards the request (and the
+ * user's key) upstream. See `context/server/opencodeProxy.ts`.
+ */
+export const OPENCODE_PROXY_PATH = '/api/ai/opencode/openai/v1';
+export const OPENCODE_INFERENCE_BASE = 'https://opencode.ai/inference/openai/v1';
+
 export const PROVIDERS: readonly ProviderPreset[] = [
   {
     id: 'openai',
@@ -63,6 +72,27 @@ export const PROVIDERS: readonly ProviderPreset[] = [
     apiKeyHint: 'sk-…',
     corsNote:
       'DeepSeek may allow direct browser requests depending on your network; if requests fail with a network error, enter a proxy or gateway base URL, or use OpenRouter with a DeepSeek model instead.',
+  },
+  {
+    id: 'opencode',
+    label: 'OpenCode',
+    defaultModel: 'deepseek-v4.1-flash',
+    suggestedModels: [
+      'deepseek-v4.1-flash',
+      'glm-5.3',
+      'glm-5.3-flash',
+      'deepseek-v4-pro',
+      'kimi-k3',
+      'minimax-m3',
+      'qwen3.8-max',
+    ],
+    requiresApiKey: true,
+    requiresBaseUrl: false,
+    baseUrlEditable: true,
+    defaultBaseUrl: OPENCODE_PROXY_PATH,
+    apiKeyHint: 'oc_sk_…',
+    corsNote:
+      'OpenCode requests go through this app’s same-origin proxy (/api/ai/opencode) because OpenCode’s inference API does not accept direct browser requests. Your key is forwarded with each request and never stored on the server. Leave Base URL blank unless you use your own gateway.',
   },
   {
     id: 'openrouter',
@@ -158,8 +188,19 @@ export function resolveModelName(config: AiConfig): string {
   return config.model.trim() !== '' ? config.model.trim() : getPreset(config.providerId).defaultModel;
 }
 
+function sameOriginUrl(path: string): string {
+  if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
+    return new URL(path, window.location.origin).toString();
+  }
+  return path;
+}
+
 export function resolveBaseUrl(config: AiConfig): string {
-  return config.baseUrl.trim() !== '' ? config.baseUrl.trim() : getPreset(config.providerId).defaultBaseUrl;
+  const configured = config.baseUrl.trim();
+  if (configured !== '') return configured;
+  const preset = getPreset(config.providerId);
+  if (config.providerId === 'opencode') return sameOriginUrl(preset.defaultBaseUrl);
+  return preset.defaultBaseUrl;
 }
 
 /** Whether the selected provider/model has a server-side web search tool. */
@@ -335,6 +376,7 @@ export async function createLanguageModel(
       });
       return provider(model);
     }
+    case 'opencode':
     case 'openrouter':
     case 'groq':
     case 'xai':

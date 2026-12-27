@@ -20,13 +20,19 @@
   --lab-warn-bg: color-mix(in srgb, #f59e0b 13%, var(--lab-panel));
   --lab-warn-border: color-mix(in srgb, #f59e0b 38%, var(--lab-border));
   --lab-info-bg: color-mix(in srgb, var(--lab-accent) 11%, var(--lab-panel));
-  --lab-info-border: color-mix(in srgb, var(--lab-accent) 35%, var(--lab-border));
+  --lab-info-border: color-mix(
+    in srgb,
+    var(--lab-accent) 35%,
+    var(--lab-border)
+  );
   --lab-shadow: 0 14px 36px rgb(0 0 0 / 12%);
   --lab-radius: 16px;
   --lab-radius-sm: 10px;
   --lab-font:
-    Inter, ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --lab-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    Inter, ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, sans-serif;
+  --lab-mono:
+    ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
   min-height: 100dvh;
   background:
@@ -144,7 +150,8 @@
   background: color-mix(in srgb, var(--lab-bg) 84%, transparent);
   backdrop-filter: blur(22px) saturate(1.35);
   -webkit-backdrop-filter: blur(22px) saturate(1.35);
-  border-bottom: 1px solid color-mix(in srgb, var(--lab-border) 70%, transparent);
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--lab-border) 70%, transparent);
 }
 
 .lab-topbar-inner {
@@ -1182,7 +1189,8 @@
 
 .lab-table td {
   padding: 0.5rem 0.6rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--lab-border) 65%, transparent);
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--lab-border) 65%, transparent);
   vertical-align: top;
   font-variant-numeric: tabular-nums;
 }
@@ -2068,7 +2076,9 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .lab-chat-history-item:hover {
@@ -2228,7 +2238,9 @@
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
 }
 
 .lab-starter-btn:hover:not(:disabled) {
@@ -2401,7 +2413,9 @@
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .lab-chat-suggestion:hover:not(:disabled) {
@@ -3255,7 +3269,8 @@
   gap: 0.2rem;
   padding: 0.2rem 0.52rem 0.65rem;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--lab-border) 85%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--lab-border) 85%, transparent)
+    transparent;
 }
 
 .lab-chat-history-item {
@@ -3353,7 +3368,8 @@
   gap: 1.05rem;
   padding: clamp(1rem, 2.4vw, 2rem) clamp(1rem, 3.2vw, 2.8rem) 1.25rem;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--lab-border) 85%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--lab-border) 85%, transparent)
+    transparent;
 }
 
 .lab-chat-scroll::-webkit-scrollbar,
@@ -3433,7 +3449,8 @@
   align-items: center;
   margin-bottom: 0.5rem;
   padding-bottom: 0.55rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--lab-border) 65%, transparent);
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--lab-border) 65%, transparent);
 }
 
 .lab-chat-bubble-head strong {
@@ -3493,7 +3510,8 @@
 .lab-chat-markdown blockquote {
   margin: 0.75rem 0;
   padding: 0.55rem 0.85rem;
-  border-left: 3px solid color-mix(in srgb, var(--lab-accent) 55%, var(--lab-border));
+  border-left: 3px solid
+    color-mix(in srgb, var(--lab-accent) 55%, var(--lab-border));
   border-radius: 0 8px 8px 0;
   background: color-mix(in srgb, var(--lab-accent) 5%, transparent);
   color: var(--lab-text);
@@ -3844,7 +3862,8 @@
   gap: 0.5rem;
   margin-bottom: 0.6rem;
   padding-bottom: 0.48rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--lab-border) 75%, transparent);
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--lab-border) 75%, transparent);
 }
 
 .lab-app-ask .lab-chat-actions .lab-btn {
@@ -4306,4 +4325,154 @@
   font-size: 0.82rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+/* ── Chat context picker & Desktop save hints ──────────────────────────── */
+.lab-chat-save-local {
+  color: var(--lab-muted);
+  font-size: 0.62rem;
+  line-height: 1.35;
+}
+
+.lab-app-ask .lab-chip-context,
+.lab-chip-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  border-color: color-mix(in srgb, var(--lab-accent) 35%, var(--lab-border));
+  background: color-mix(in srgb, var(--lab-accent) 9%, var(--lab-panel));
+}
+
+.lab-chat-context {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--lab-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--lab-bg) 18%, var(--lab-panel));
+}
+
+.lab-chat-context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  color: var(--lab-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.lab-chat-context-head > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.lab-chat-context-picker summary {
+  cursor: pointer;
+  color: var(--lab-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.lab-context-chat-list {
+  display: grid;
+  gap: 0.3rem;
+  max-height: 11rem;
+  margin-top: 0.4rem;
+  padding-right: 0.15rem;
+  overflow-y: auto;
+}
+
+.lab-context-chat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.42rem 0.5rem;
+  border: 1px solid var(--lab-border);
+  border-radius: 8px;
+  background: var(--lab-panel);
+  cursor: pointer;
+}
+
+.lab-context-chat-item.is-selected {
+  border-color: color-mix(in srgb, var(--lab-accent) 55%, var(--lab-border));
+  background: color-mix(in srgb, var(--lab-accent) 10%, var(--lab-panel));
+}
+
+.lab-context-chat-item input {
+  margin-top: 0.15rem;
+  accent-color: var(--lab-accent);
+}
+
+.lab-context-chat-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.12rem;
+}
+
+.lab-context-chat-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.lab-context-chat-meta {
+  color: var(--lab-muted);
+  font-size: 0.63rem;
+}
+
+.lab-app-ask .lab-chat-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  padding: 0.05rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.lab-app-ask .lab-chat-context-head {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  gap: 0.48rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.lab-app-ask .lab-chat-context > .lab-muted {
+  flex: 1 1 100%;
+  font-size: 0.68rem;
+}
+
+.lab-app-ask .lab-chat-context-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.68rem;
+}
+
+.lab-app-ask .lab-chat-context-picker[open] {
+  flex-basis: 100%;
+}
+
+.lab-app-ask .lab-chat-context-picker summary {
+  display: inline-flex;
+  min-height: 1.45rem;
+  align-items: center;
+  font-size: 0.67rem;
+  font-weight: 550;
+}
+
+.lab-app-ask .lab-context-chat-list {
+  max-height: 9rem;
+  padding: 0.35rem;
+  border: 1px solid var(--lab-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--lab-bg) 28%, var(--lab-panel));
 }

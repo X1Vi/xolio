@@ -1,10 +1,16 @@
 import type { WebSearchSource } from "./llm";
-import type { ChatTurn, MemoryItem, QuoteAudit, RetrievedPassage } from "./types";
+import type {
+  ChatTurn,
+  MemoryItem,
+  QuoteAudit,
+  RetrievedPassage,
+} from "./types";
 import { truncate } from "./util";
 
 /** Numbered source passages shared by every answer prompt. */
 export function formatPassages(passages: readonly RetrievedPassage[]): string {
-  if (passages.length === 0) return "(no matching source passages were retrieved)";
+  if (passages.length === 0)
+    return "(no matching source passages were retrieved)";
   return passages
     .map(
       (passage, index) =>
@@ -25,13 +31,15 @@ export function formatMemories(memories: readonly MemoryItem[]): string {
     .join("\n");
 }
 
-const HISTORY_MAX_CHARS = 8000;
+const HISTORY_MAX_CHARS = 14000;
 const HISTORY_MAX_ASSISTANT_CHARS = 4000;
 const HISTORY_MAX_USER_CHARS = 1500;
-const HISTORY_MAX_MESSAGES = 6;
+const HISTORY_MAX_MESSAGES = 12;
 
 /** Render the last few conversation turns within a bounded character budget. */
-export function formatHistory(history: readonly ChatTurn[] | undefined): string {
+export function formatHistory(
+  history: readonly ChatTurn[] | undefined,
+): string {
   if (history === undefined || history.length === 0) return "";
   const entries = history.slice(-HISTORY_MAX_MESSAGES);
   const blocks: string[] = [];
@@ -55,7 +63,10 @@ export function formatHistory(history: readonly ChatTurn[] | undefined): string 
   return blocks.join("\n\n");
 }
 
-export function appendWebSources(text: string, sources: readonly WebSearchSource[]): string {
+export function appendWebSources(
+  text: string,
+  sources: readonly WebSearchSource[],
+): string {
   const missingSources = sources.filter((source) => !text.includes(source.url));
   if (missingSources.length === 0) return text;
   const sourceLines = missingSources.map((source) => {
@@ -66,12 +77,15 @@ export function appendWebSources(text: string, sources: readonly WebSearchSource
 }
 
 export function formatQuoteAuditForExaminer(audit: QuoteAudit): string {
-  if (audit.total === 0) return "QUOTE CHECK: no quoted text found in the Tutor answer.";
+  if (audit.total === 0)
+    return "QUOTE CHECK: no quoted text found in the Tutor answer.";
   const lines = [
     `QUOTE CHECK (program compared quoted text with the source evidence): ${audit.verified}/${audit.total} verified.`,
   ];
   for (const entry of audit.entries) {
-    lines.push(`- ${entry.verified ? "VERIFIED" : "NOT FOUND IN SOURCE"}: "${entry.quote}"`);
+    lines.push(
+      `- ${entry.verified ? "VERIFIED" : "NOT FOUND IN SOURCE"}: "${entry.quote}"`,
+    );
   }
   return lines.join("\n");
 }
