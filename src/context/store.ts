@@ -328,17 +328,50 @@ export async function replaceLocalChats(
 
 // ── Config (localStorage) ──────────────────────────────────────────────────
 
+function sanitizedContextConfig(
+  config: ContextConfig,
+): Omit<ContextConfig, "mekoApiKey"> {
+  const rest = { ...config };
+  Reflect.deleteProperty(rest, "mekoApiKey");
+  return rest;
+}
+
+function readSessionMekoKey(): string {
+  try {
+    return window.sessionStorage.getItem("xolio-context-meko-key") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeSessionMekoKey(key: string): void {
+  try {
+    if (key.trim() === "")
+      window.sessionStorage.removeItem("xolio-context-meko-key");
+    else window.sessionStorage.setItem("xolio-context-meko-key", key.trim());
+  } catch {
+    // Key remains usable in memory for this page session.
+  }
+}
+
 export function loadContextConfig(): ContextConfig {
   try {
     if (typeof window === "undefined") return { ...DEFAULT_CONTEXT_CONFIG };
     const raw = window.localStorage.getItem(CONFIG_KEY);
-    if (raw === null)
-      return { ...DEFAULT_CONTEXT_CONFIG, profileId: ensureProfileId() };
+    const sessionKey = readSessionMekoKey();
+    if (raw === null) {
+      return {
+        ...DEFAULT_CONTEXT_CONFIG,
+        mekoApiKey: sessionKey,
+        profileId: ensureProfileId(),
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<ContextConfig>;
-    return {
+    const legacyKey =
+      typeof parsed.mekoApiKey === "string" ? parsed.mekoApiKey : "";
+    const config: ContextConfig = {
       engine: parsed.engine === "meko" ? "meko" : "native",
-      mekoApiKey:
-        typeof parsed.mekoApiKey === "string" ? parsed.mekoApiKey : "",
+      mekoApiKey: sessionKey || legacyKey,
       mekoAccountId:
         typeof parsed.mekoAccountId === "string" ? parsed.mekoAccountId : "",
       mekoDatapackId:
@@ -351,6 +384,18 @@ export function loadContextConfig(): ContextConfig {
           : ensureProfileId(),
       mekoPrepared: normalizePrepared(parsed.mekoPrepared),
     };
+    if (
+      legacyKey !== "" ||
+      (parsed as Record<string, unknown>)["mekoApiKey"] !== undefined
+    ) {
+      // Migrate legacy plaintext config: key moves to the tab session, never localStorage.
+      writeSessionMekoKey(config.mekoApiKey);
+      window.localStorage.setItem(
+        CONFIG_KEY,
+        JSON.stringify(sanitizedContextConfig(config)),
+      );
+    }
+    return config;
   } catch {
     return { ...DEFAULT_CONTEXT_CONFIG, profileId: ensureProfileId() };
   }
@@ -381,7 +426,11 @@ function ensureProfileId(): string {
 export function saveContextConfig(config: ContextConfig): void {
   try {
     if (typeof window === "undefined") return;
-    window.localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+    window.localStorage.setItem(
+      CONFIG_KEY,
+      JSON.stringify(sanitizedContextConfig(config)),
+    );
+    writeSessionMekoKey(config.mekoApiKey);
   } catch {
     // storage unavailable — config still works in memory for this session
   }

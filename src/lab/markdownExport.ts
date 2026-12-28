@@ -23,6 +23,29 @@ export function chatToMarkdown(chat: ChatRecord): string {
   if (chat.exam !== undefined && chat.exam.trim() !== "") {
     lines.push("", "## Examiner review", "", chat.exam.trim());
   }
+  if (
+    chat.initialAnswer !== undefined &&
+    chat.initialAnswer.trim() !== "" &&
+    chat.initialAnswer.trim() !== chat.answer.trim()
+  ) {
+    lines.push("", "## Original answer before Examiner revision", "", chat.initialAnswer.trim());
+  }
+  if (chat.claimChecks !== undefined && chat.claimChecks.length > 0) {
+    lines.push(
+      "",
+      "## Claim check",
+      "",
+      "_AI-assisted citation check; verify the cited passage before relying on a claim._",
+      "",
+    );
+    for (const check of chat.claimChecks) {
+      if (check.verdict === "not_applicable") continue;
+      const citations = check.citations.map((number) => `[${number}]`).join(" ");
+      lines.push(
+        `- **${check.verdict.replaceAll("_", " ")}** ${citations !== "" ? `${citations} ` : ""}${check.claim}${check.note !== undefined && check.note !== "" ? ` — _${check.note}_` : ""}`,
+      );
+    }
+  }
   if (chat.evidence.trim() !== "" && chat.evidence.trim() !== chat.answer.trim()) {
     lines.push("", "## Researcher evidence", "", chat.evidence.trim());
   }

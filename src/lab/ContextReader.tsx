@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft } from "./icons";
+import { ArrowLeft, BookOpen } from "./icons";
 import type { ContextDoc } from "../context/types";
 import type { ReaderDisplaySettings } from "../lib/display";
 import { displayCssVars } from "../lib/display";
 import type { Book, MarkdownBook } from "../lib/books";
+import type { JumpRequest } from "../lib/marks";
 import { DisplaySettings } from "../components/DisplaySettings";
 import { MarkdownReader } from "../components/MarkdownReader";
+import { MarkdownText } from "../components/MarkdownText";
 
 const PdfReader = lazy(() =>
   import("../components/PdfReader").then((module) => ({ default: module.PdfReader })),
@@ -14,6 +16,13 @@ const EpubReader = lazy(() =>
   import("../components/EpubReader").then((module) => ({ default: module.EpubReader })),
 );
 
+export interface ContextReaderFocus {
+  readonly text: string;
+  readonly label: string;
+  readonly page?: number;
+  readonly nonce?: number;
+}
+
 interface ContextReaderBaseProps {
   readonly theme: "light" | "dark";
   readonly toggleTheme: () => void;
@@ -21,6 +30,7 @@ interface ContextReaderBaseProps {
   readonly updateSettings: (patch: Partial<ReaderDisplaySettings>) => void;
   readonly resetSettings: () => void;
   readonly onClose: () => void;
+  readonly focus?: ContextReaderFocus | null;
 }
 
 type ContextReaderProps = ContextReaderBaseProps &
@@ -30,12 +40,33 @@ type ContextReaderProps = ContextReaderBaseProps &
   );
 
 export function ContextReader(props: ContextReaderProps) {
-  const { doc, book, theme, toggleTheme, settings, updateSettings, resetSettings, onClose } = props;
+  const {
+    doc,
+    book,
+    theme,
+    toggleTheme,
+    settings,
+    updateSettings,
+    resetSettings,
+    onClose,
+    focus = null,
+  } = props;
   const [displayOpen, setDisplayOpen] = useState(false);
   const markdownBook = useMemo<MarkdownBook | null>(() => {
     if (book !== undefined) return book.format === "markdown" ? book : null;
     return { format: "markdown", name: doc.name, text: doc.text };
   }, [book, doc]);
+  const jumpRequest = useMemo<JumpRequest | null>(() => {
+    if (book?.format !== "pdf" || focus?.page === undefined) return null;
+    return {
+      nonce: focus.nonce ?? 0,
+      location: {
+        kind: "pdf",
+        page: Math.max(1, focus.page),
+        label: focus.label,
+      },
+    };
+  }, [book, focus]);
   const title = book !== undefined ? book.name : doc.name;
   const info =
     doc !== undefined
@@ -70,7 +101,7 @@ export function ContextReader(props: ContextReaderProps) {
       >
         <header className="lab-reader-header">
           <button type="button" className="lab-btn" onClick={onClose}>
-            <ArrowLeft size={16} /> Back to sources
+            <ArrowLeft size={16} /> Back to Lab
           </button>
           <div className="lab-reader-title">
             <h2 id="lab-reader-title">{title}</h2>
@@ -101,12 +132,22 @@ export function ContextReader(props: ContextReaderProps) {
             />
           </div>
         )}
+        {focus !== null && (
+          <aside className="lab-reader-focus" aria-label="Cited passage">
+            <div className="lab-reader-focus-head">
+              <BookOpen size={15} aria-hidden />
+              <span>Cited passage</span>
+              <span className="lab-reader-focus-label">{focus.label}</span>
+            </div>
+            <MarkdownText text={focus.text} className="lab-markdown lab-reader-focus-text" />
+          </aside>
+        )}
         <div className="lab-reader-content" style={displayCssVars(settings)}>
           {markdownBook !== null && (
             <MarkdownReader
               book={markdownBook}
               highlights={[]}
-              jumpRequest={null}
+              jumpRequest={jumpRequest}
               onSelectionChange={handleNoop}
               onLocationChange={handleNoop}
             />
@@ -118,7 +159,7 @@ export function ContextReader(props: ContextReaderProps) {
                 theme={theme}
                 display={settings}
                 highlights={[]}
-                jumpRequest={null}
+                jumpRequest={jumpRequest}
                 onSelectionChange={handleNoop}
                 onLocationChange={handleNoop}
               />
@@ -129,7 +170,7 @@ export function ContextReader(props: ContextReaderProps) {
               <PdfReader
                 book={book}
                 highlights={[]}
-                jumpRequest={null}
+                jumpRequest={jumpRequest}
                 onSelectionChange={handleNoop}
                 onLocationChange={handleNoop}
               />

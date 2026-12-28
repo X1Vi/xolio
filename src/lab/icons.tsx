@@ -72,10 +72,47 @@ export const Brain = createIcon(
     <path d="M14.5 4A3 3 0 0 1 18 6.7 3.2 3.2 0 0 1 20 12a3.2 3.2 0 0 1-2 5.2 3.1 3.1 0 0 1-3.5 2.8c-1.4 0-2.5-.8-2.5-2V6c0-1.2 1.1-2 2.5-2Z" />
   </>,
 );
+export const Check = createIcon(<path d="M20 6 9 17l-5-5" />);
 export const CheckCircle2 = createIcon(
   <>
     <circle cx="12" cy="12" r="9" />
     <path d="m8.5 12.5 2.5 2.5 4.5-5" />
+  </>,
+);
+export const Clock3 = createIcon(
+  <>
+    {circle}
+    <path d="M12 7v5l3 2" />
+  </>,
+);
+export const Moon = createIcon(
+  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+);
+export const Sun = createIcon(
+  <>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" />
+  </>,
+);
+export const Type = createIcon(
+  <>
+    <path d="M4 7V4h16v3" />
+    <path d="M9 20h6M12 4v16" />
+  </>,
+);
+export const Layers3 = createIcon(
+  <>
+    <path d="m12.8 2.2a2 2 0 0 0-1.6 0L2.6 6.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8Z" />
+    <path d="m2 12.6 9.2 4.2a2 2 0 0 0 1.6 0L22 12.6" />
+    <path d="m2 17.1 9.2 4.2a2 2 0 0 0 1.6 0L22 17.1" />
+  </>,
+);
+export const SlidersHorizontal = createIcon(
+  <>
+    <path d="M4 6h7M15 6h5M4 12h2M10 12h10M4 18h10M18 18h2" />
+    <circle cx="13" cy="6" r="2" />
+    <circle cx="8" cy="12" r="2" />
+    <circle cx="16" cy="18" r="2" />
   </>,
 );
 export const ChevronDown = createIcon(<path d="m6 9 6 6 6-6" />);

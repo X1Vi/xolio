@@ -19,7 +19,7 @@ vi.mock("../context/store", async (importOriginal) => {
 });
 
 import { buildLabFileData } from "../context/desktopStore";
-import { buildIndexFromDoc, buildIndexFromPdfDoc } from "../context/extract";
+import { buildIndexFromBook, buildIndexFromDoc, buildIndexFromPdfDoc } from "../context/extract";
 import { addContextDocFile } from "../context/service";
 import { putDoc, saveIndex } from "../context/store";
 
@@ -138,6 +138,18 @@ describe("PDF context documents", () => {
     mockPdf([[], []]);
     const file = makeFile("scan.pdf", new Uint8Array([1, 2, 3]), "application/pdf");
     await expect(addContextDocFile(file)).rejects.toThrow(/No extractable text|Could not index/);
+    expect(saveIndex).not.toHaveBeenCalled();
+  });
+
+  it("rejects image-only library PDFs instead of fabricating an Empty document index", async () => {
+    mockPdf([[], []]);
+    await expect(
+      buildIndexFromBook("book_scan", {
+        format: "pdf",
+        name: "scan.pdf",
+        data: new ArrayBuffer(8),
+      }),
+    ).rejects.toThrow(/No extractable text/);
     expect(saveIndex).not.toHaveBeenCalled();
   });
 

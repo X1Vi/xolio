@@ -5,24 +5,31 @@ requests send the selected passage and question directly to the configured provi
 or endpoint. Never publish a shared API key in this frontend or in a `VITE_*`
 environment variable; bundled frontend values are public.
 
-API credentials are held in memory by default. **Save key securely** stores only an
-AES-256-GCM encrypted vault in localStorage. The encryption key is derived from a
-user-supplied vault password with PBKDF2-HMAC-SHA-256, a random 16-byte salt, and
-600,000 iterations. Each encryption uses a random 12-byte IV. The vault password is
-stored in the same localStorage origin so the key unlocks automatically on this
-device; the derived key and the plaintext API key are never persisted. Legacy
-plaintext saved keys are removed from storage on first load and retained only in
-memory for that session.
+API credentials are held in memory for the current page session by default. **Save
+key securely** stores only an AES-256-GCM encrypted vault in localStorage. The
+encryption key is derived from a user-supplied vault password with
+PBKDF2-HMAC-SHA-256, a random 16-byte salt, and 600,000 iterations. Each encryption
+uses a random 12-byte IV. The derived key, the vault password, and the plaintext API
+key are never persisted: after reopening Xolio, unlock the vault with the password for
+that browser session. Encrypted storage requires a secure context such as HTTPS or
+localhost. Legacy plaintext saved keys and passphrases are removed from storage on
+load and are not restored.
 
-Because the vault password is persisted for auto-unlock, the encrypted vault does not
-protect a key against offline inspection of browser storage on a device where it was
-saved. It does not protect a key after unlock from same-origin malicious script, an
-XSS vulnerability, or a privileged browser extension. Host Xolio on a dedicated
-origin, keep its CSP restrictive, use restricted provider keys, and do not save keys
-on shared devices. Changing the provider or endpoint removes the vault. **Lock now**
-removes the stored password; **Forget saved key** and **Clear AI settings** remove the
-encrypted vault, stored password, and saved preferences. A forgotten vault password
-cannot be recovered; reset the vault and enter the provider key again.
+The encrypted vault protects a locked key copied from browser storage, but it does
+not protect a key after unlock from same-origin malicious script, an XSS
+vulnerability, or a privileged browser extension. Host Xolio on a dedicated origin,
+keep its CSP restrictive, use restricted provider keys, and do not save keys on
+shared devices. **Lock now** clears the in-memory key; **Forget saved key** and
+**Clear AI settings** remove the encrypted vault and saved preferences. A forgotten
+vault password cannot be recovered; reset the vault and enter the provider key again.
+
+Lab and Meko provider/Meko API key overrides are kept in tab-scoped sessionStorage
+(never localStorage), and Lab preferences store only non-secret provider/model/endpoint
+fields. Lab chats, source text, clusters, and traces may be written to the plain
+`xolio-lab.json` snapshot you explicitly choose in a Desktop folder; API keys are
+never included, so treat that folder like any other document backup. Same-origin
+checks protect the link-fetch and OpenCode proxy routes, and the link fetcher blocks
+private/loopback hosts (including IPv4-mapped IPv6).
 
 The production build includes a Content Security Policy in HTML and emits an
 `_headers` file. Hosts that do not support that file must configure the equivalent

@@ -9,23 +9,23 @@ import {
   Loader2,
   MessageSquare,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   X,
 } from "./icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { runAgents, verifyAnswer, type AgentMode } from "../context/agents";
 import {
-  XOLIO_LAB_FILE,
-  type ChatRecord,
-  writeDesktopFile,
-} from "../context/desktopStore";
+  checkAnswerClaims,
+  summarizeClaimChecks,
+  type ClaimCheck,
+  type ClaimVerdict,
+} from "../context/claims";
+import { draftResearchPlan } from "../context/deep";
+import { XOLIO_LAB_FILE, type ChatRecord, writeDesktopFile } from "../context/desktopStore";
 import { ensureSourceActive } from "../context/indexes";
-import {
-  addContextDoc,
-  createEngine,
-  fetchLinkContextDoc,
-} from "../context/service";
+import { createEngine, fetchLinkContextDoc } from "../context/service";
 import { listDocs } from "../context/store";
 import {
   auditCitations,
@@ -39,6 +39,7 @@ import type {
   AgentReview,
   ChatTurn,
   EngineKind,
+  ResearchPlan,
   RetrievedPassage,
   TraceStep,
 } from "../context/types";
@@ -46,16 +47,16 @@ import { errorMessage } from "../context/util";
 import { supportsWebSearch } from "../ai/providers";
 import { validateConfig } from "../ai/settings";
 import { MarkdownText } from "../components/MarkdownText";
-import {
-  buildRunHistory,
-  existingContextChatIds,
-  historyFromChat,
-} from "./chatContext";
+import { AskOptionsModal } from "./AskOptionsModal";
+import { buildRunHistory, existingContextChatIds, historyFromChat } from "./chatContext";
+import { CitationEvidenceModal } from "./CitationEvidenceModal";
+import { citedPassageList, linkCitationsInMarkdown, parseCitationHref } from "./citations";
 import { downloadText, formatDate, formatMs, isAbortError } from "./format";
-import { createSessionId, loadLabUiState, saveLabUiState } from "./labUiState";
+import { loadLabUiState, saveLabUiState } from "./labUiState";
 import { chatToMarkdown, markdownFilename } from "./markdownExport";
 import type { LabPanelProps } from "./panelTypes";
 import { generateFollowUpQuestions } from "./recommendations";
+import { ResearchPlanModal } from "./ResearchPlanModal";
 
 const MODE_LABELS: Readonly<Record<AgentMode, string>> = {
   team: "3-agent team · deep review",
@@ -65,17 +66,6 @@ const MODE_LABELS: Readonly<Record<AgentMode, string>> = {
   deep: "Deep research",
 };
 
-const MODE_OPTIONS: readonly {
-  readonly value: AgentMode;
-  readonly label: string;
-}[] = [
-  { value: "tutor", label: "Answer · direct & concise" },
-  { value: "deep", label: "Deep research · plan → search → synthesize" },
-  { value: "team", label: "3-agent team · research, answer & review" },
-  { value: "researcher", label: "Researcher only · evidence brief" },
-  { value: "examiner", label: "Examiner only · review & quiz" },
-];
-
 const STARTER_QUESTIONS: readonly string[] = [
   "Summarize the key ideas in my sources.",
   "Explain the main concept in my sources with a simple example.",
@@ -84,32 +74,6 @@ const STARTER_QUESTIONS: readonly string[] = [
 
 function refsLabel(refs: readonly { readonly label: string }[]): string {
   return refs.length === 0 ? "—" : refs.map((ref) => ref.label).join(", ");
-}
-
-function citedPassageList(
-  answer: string,
-  passages: readonly RetrievedPassage[],
-): readonly { readonly number: number; readonly passage: RetrievedPassage }[] {
-  const seen = new Set<number>();
-  const cited: { number: number; passage: RetrievedPassage }[] = [];
-  const pattern = /\[(\d{1,3})\](?!\()/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(answer)) !== null) {
-    const value = Number(match[1]);
-    if (
-      !Number.isInteger(value) ||
-      value < 1 ||
-      value > passages.length ||
-      seen.has(value)
-    ) {
-      continue;
-    }
-    const passage = passages[value - 1];
-    if (passage === undefined) continue;
-    seen.add(value);
-    cited.push({ number: value, passage });
-  }
-  return cited.sort((a, b) => a.number - b.number);
 }
 
 const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/gi;
@@ -142,9 +106,16 @@ function reviewBadgeLabel(review: AgentReview): string {
   return "Reviewed · no issues found";
 }
 
-function researchQueriesFromSteps(
-  steps: readonly TraceStep[],
-): readonly string[] {
+const CLAIM_VERDICT_LABELS: Readonly<Record<ClaimVerdict, string>> = {
+  supported: "Supported",
+  partial: "Partial",
+  unsupported: "Unsupported",
+  no_citation: "No citation",
+  not_applicable: "Not applicable",
+  unchecked: "Unchecked",
+};
+
+function researchQueriesFromSteps(steps: readonly TraceStep[]): readonly string[] {
   const seen = new Set<string>();
   const queries: string[] = [];
   for (const step of steps) {
@@ -176,34 +147,46 @@ export function AskPanel(props: LabPanelProps) {
     updateChat,
     refreshSources,
     onReadDoc,
+    onOpenPassage,
   } = props;
   const [initialUi] = useState(loadLabUiState);
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("xolio-lab-question-draft") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [mode, setMode] = useState<AgentMode>(initialUi.mode);
-  const [engineOverride, setEngineOverride] = useState<EngineKind | null>(
-    initialUi.engineOverride,
-  );
+  const [engineOverride, setEngineOverride] = useState<EngineKind | null>(initialUi.engineOverride);
   const engineKind = engineOverride ?? contextConfig.engine;
-  const [sessionId, setSessionId] = useState(initialUi.sessionId);
-  const [selectedClusterIds, setSelectedClusterIds] = useState<
-    readonly string[]
-  >(initialUi.clusterIds);
-  const [contextChatIds, setContextChatIds] = useState<readonly string[]>(
-    initialUi.contextChatIds,
+  const [sessionId] = useState(initialUi.sessionId);
+  const [selectedClusterIds, setSelectedClusterIds] = useState<readonly string[]>(
+    initialUi.clusterIds,
   );
+  const [contextChatIds, setContextChatIds] = useState<readonly string[]>(initialUi.contextChatIds);
   const [webSearch, setWebSearch] = useState(initialUi.webSearch);
   const [running, setRunning] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [streamingAnswer, setStreamingAnswer] = useState("");
   const [slowHint, setSlowHint] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [generatingRecommendations, setGeneratingRecommendations] =
-    useState(false);
+  const [checkingClaims, setCheckingClaims] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [pendingPlan, setPendingPlan] = useState<{
+    readonly question: string;
+    readonly plan: ResearchPlan;
+  } | null>(null);
+  const [generatingRecommendations, setGeneratingRecommendations] = useState(false);
   const [savingMarkdown, setSavingMarkdown] = useState(false);
   const [liveLog, setLiveLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [errorTone, setErrorTone] = useState<"error" | "info">("error");
+  const [failedQuestion, setFailedQuestion] = useState<string | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [evidenceNumber, setEvidenceNumber] = useState<number | null>(null);
   const [chatSearch, setChatSearch] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const historyRef = useRef<readonly ChatTurn[]>([]);
@@ -211,9 +194,7 @@ export function AskPanel(props: LabPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const activeChat: ChatRecord | null =
-    lastChatId === null
-      ? null
-      : (chats.find((chat) => chat.id === lastChatId) ?? null);
+    lastChatId === null ? null : (chats.find((chat) => chat.id === lastChatId) ?? null);
   const sortedChats = [...chats].sort((a, b) => b.createdAt - a.createdAt);
   const normalizedChatSearch = chatSearch.trim().toLowerCase();
   const filteredChats =
@@ -221,9 +202,7 @@ export function AskPanel(props: LabPanelProps) {
       ? sortedChats
       : sortedChats.filter((chat) => {
           const clusterNames = (chat.clusterIds ?? [])
-            .map(
-              (id) => clusters.find((cluster) => cluster.id === id)?.name ?? "",
-            )
+            .map((id) => clusters.find((cluster) => cluster.id === id)?.name ?? "")
             .join(" ");
           return `${chat.question} ${chat.answer} ${chat.mode} ${clusterNames}`
             .toLowerCase()
@@ -231,30 +210,56 @@ export function AskPanel(props: LabPanelProps) {
         });
   const configIssue = validateConfig(aiForRequests);
   const configReady = configIssue === null;
-  const startersDisabled = running || !configReady;
-  const activeSourceCount = summaries.length;
+  const startersDisabled = running || planning || !configReady;
+  const sourceCount = summaries.length;
   const webSearchAvailable = supportsWebSearch(aiForRequests);
   const selectedContextChats = existingContextChatIds(contextChatIds, chats)
     .map((id) => chats.find((chat) => chat.id === id))
     .filter((chat): chat is ChatRecord => chat !== undefined);
-  const selectedContextChatSet = new Set(
-    selectedContextChats.map((chat) => chat.id),
+  const selectedContextChatSet = new Set(selectedContextChats.map((chat) => chat.id));
+  const activeChatInContext = activeChat !== null && selectedContextChatSet.has(activeChat.id);
+  const selectedClusters = useMemo(
+    () => clusters.filter((cluster) => selectedClusterIds.includes(cluster.id)),
+    [clusters, selectedClusterIds],
   );
-  const activeChatInContext =
-    activeChat !== null && selectedContextChatSet.has(activeChat.id);
-  const selectedClusters = clusters.filter((cluster) =>
-    selectedClusterIds.includes(cluster.id),
+  const selectedClusterSourceIds = useMemo(
+    () => [...new Set(selectedClusters.flatMap((cluster) => cluster.sourceIds))],
+    [selectedClusters],
   );
-  const selectedClusterSourceIds = [
-    ...new Set(selectedClusters.flatMap((cluster) => cluster.sourceIds)),
-  ];
   const mekoMissing =
-    contextConfig.mekoApiKey.trim() === "" ||
-    contextConfig.mekoDatapackId.trim() === "";
+    contextConfig.mekoApiKey.trim() === "" || contextConfig.mekoDatapackId.trim() === "";
 
   useEffect(() => {
-    saveLabUiState({ mode, engineOverride, sessionId, webSearch });
-  }, [mode, engineOverride, sessionId, webSearch]);
+    saveLabUiState({ mode, engineOverride, webSearch });
+  }, [mode, engineOverride, webSearch]);
+
+  useEffect(() => {
+    try {
+      if (question === "") window.sessionStorage.removeItem("xolio-lab-question-draft");
+      else window.sessionStorage.setItem("xolio-lab-question-draft", question);
+    } catch {
+      // Draft persistence is a convenience; typing still works without storage.
+    }
+  }, [question]);
+
+  const workInFlight =
+    running || planning || verifying || checkingClaims || generatingRecommendations;
+  useEffect(() => {
+    if (!workInFlight) return;
+    const warn = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- Required for legacy browsers.
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [workInFlight]);
+
+  useEffect(() => {
+    setEvidenceNumber(null);
+  }, [lastChatId]);
 
   useEffect(
     () => () => {
@@ -268,13 +273,7 @@ export function AskPanel(props: LabPanelProps) {
     if (viewport !== null) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [
-    lastChatId,
-    pendingQuestion,
-    running,
-    activeChat?.recommendations,
-    streamingAnswer,
-  ]);
+  }, [lastChatId, pendingQuestion, running, activeChat?.recommendations, streamingAnswer]);
 
   useEffect(() => {
     // Restored chats can be active on load; seed their last turn for follow-ups.
@@ -294,6 +293,17 @@ export function AskPanel(props: LabPanelProps) {
     };
   }, [auditOpen]);
 
+  useEffect(() => {
+    if (!historyOpen) return;
+    const handleKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setHistoryOpen(false);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [historyOpen]);
+
   const handleNewChat = useCallback((): void => {
     if (running) return;
     historyRef.current = [];
@@ -302,8 +312,11 @@ export function AskPanel(props: LabPanelProps) {
     setQuestion("");
     setError(null);
     setErrorTone("error");
+    setFailedQuestion(null);
     setPendingQuestion(null);
     setAuditOpen(false);
+    setHistoryOpen(false);
+    setEvidenceNumber(null);
   }, [running, setLastChatId]);
 
   const toggleCluster = useCallback((clusterId: string): void => {
@@ -314,6 +327,11 @@ export function AskPanel(props: LabPanelProps) {
       saveLabUiState({ clusterIds: next });
       return next;
     });
+  }, []);
+
+  const clearClusters = useCallback((): void => {
+    setSelectedClusterIds([]);
+    saveLabUiState({ clusterIds: [] });
   }, []);
 
   const toggleContextChat = useCallback((chatId: string): void => {
@@ -339,10 +357,20 @@ export function AskPanel(props: LabPanelProps) {
       setError(null);
       setErrorTone("error");
       setAuditOpen(false);
+      setHistoryOpen(false);
       const ids = chat.clusterIds ?? [];
+      setMode(chat.mode);
+      setEngineOverride(chat.engine);
       setSelectedClusterIds(ids);
       setWebSearch(chat.webSearch ?? false);
-      saveLabUiState({ clusterIds: ids, webSearch: chat.webSearch ?? false });
+      setFailedQuestion(null);
+      setEvidenceNumber(null);
+      saveLabUiState({
+        mode: chat.mode,
+        engineOverride: chat.engine,
+        clusterIds: ids,
+        webSearch: chat.webSearch ?? false,
+      });
     },
     [setLastChatId],
   );
@@ -351,25 +379,22 @@ export function AskPanel(props: LabPanelProps) {
     async (
       questionOverride?: string,
       modeOverride?: AgentMode,
+      researchPlan?: ResearchPlan,
     ): Promise<void> => {
       const asked = (questionOverride ?? question).trim();
       if (asked === "") {
         notify("Type a question first.", "error");
         return;
       }
-      if (running) return;
+      if (running || planning) return;
       if (configIssue !== null) {
         setErrorTone("error");
         setError(configIssue);
         notify(configIssue, "error");
         return;
       }
-      const runClusters = clusters.filter((cluster) =>
-        selectedClusterIds.includes(cluster.id),
-      );
-      const clusterSourceIds = [
-        ...new Set(runClusters.flatMap((cluster) => cluster.sourceIds)),
-      ];
+      const runClusters = clusters.filter((cluster) => selectedClusterIds.includes(cluster.id));
+      const clusterSourceIds = [...new Set(runClusters.flatMap((cluster) => cluster.sourceIds))];
       if (runClusters.length > 0 && clusterSourceIds.length === 0) {
         setErrorTone("error");
         setError(
@@ -377,23 +402,56 @@ export function AskPanel(props: LabPanelProps) {
         );
         return;
       }
+      const runMode = modeOverride ?? mode;
+      if (runMode === "deep" && researchPlan === undefined) {
+        setPlanning(true);
+        setQuestion(asked);
+        setError(null);
+        setErrorTone("error");
+        try {
+          const plan = await draftResearchPlan({
+            question: asked,
+            history: historyRef.current.slice(-6),
+            aiConfig: aiForRequests,
+            engineKind,
+          });
+          setPendingPlan({ question: asked, plan });
+        } catch (cause) {
+          if (isAbortError(cause)) {
+            setErrorTone("info");
+            setError("Research planning cancelled.");
+          } else {
+            setErrorTone("error");
+            setError(errorMessage(cause, "Could not draft a research plan."));
+          }
+        } finally {
+          setPlanning(false);
+        }
+        return;
+      }
+      const detectedUrls = extractUrls(asked);
+      if (detectedUrls.length > 0) {
+        const confirmed = window.confirm(
+          `This question contains ${detectedUrls.length === 1 ? "a link" : `${detectedUrls.length} links`}. Add ${detectedUrls.length === 1 ? "it" : "them"} as source${detectedUrls.length === 1 ? "" : "s"} for this run?\n\n${detectedUrls.join("\n")}`,
+        );
+        if (!confirmed) return;
+      }
       const threadHistory = historyRef.current.slice(-6);
       const selectedForRun = existingContextChatIds(contextChatIds, chats)
         .map((id) => chats.find((chat) => chat.id === id))
         .filter((chat): chat is ChatRecord => chat !== undefined);
-      const contextChats = selectedForRun.filter(
-        (chat) => chat.id !== activeChat?.id,
-      );
+      const contextChats = selectedForRun.filter((chat) => chat.id !== activeChat?.id);
       const runHistory = buildRunHistory({ contextChats, threadHistory });
-      const runMode = modeOverride ?? mode;
       setQuestion("");
       setPendingQuestion(asked);
       setStreamingAnswer("");
       setSlowHint(false);
       setError(null);
       setErrorTone("error");
+      setFailedQuestion(null);
       setLastChatId(null);
       setAuditOpen(false);
+      setEvidenceNumber(null);
       setRunning(true);
       setLiveLog([]);
       const slowTimer = window.setTimeout(() => {
@@ -402,7 +460,7 @@ export function AskPanel(props: LabPanelProps) {
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        const urls = extractUrls(asked);
+        const urls = detectedUrls;
         let questionForRun = asked;
         if (urls.length > 0) {
           const existingDocs = await listDocs();
@@ -412,32 +470,21 @@ export function AskPanel(props: LabPanelProps) {
               ensureSourceActive(existing.id);
               continue;
             }
-            setLiveLog((previous) => [
-              ...previous.slice(-40),
-              `Fetching link: ${url}`,
-            ]);
+            setLiveLog((previous) => [...previous.slice(-40), `Fetching link: ${url}`]);
             const result = await fetchLinkContextDoc(url, {
               signal: controller.signal,
               onProgress: (progress) => {
-                setLiveLog((previous) => [
-                  ...previous.slice(-40),
-                  `${url}: ${progress.message}`,
-                ]);
+                setLiveLog((previous) => [...previous.slice(-40), `${url}: ${progress.message}`]);
               },
             });
             ensureSourceActive(result.index.sourceId);
             await refreshSources();
           }
-          questionForRun = asked
-            .replace(URL_PATTERN, " ")
-            .replace(/\s+/g, " ")
-            .trim();
-          if (questionForRun === "")
-            questionForRun = "Summarize the linked content.";
+          questionForRun = asked.replace(URL_PATTERN, " ").replace(/\s+/g, " ").trim();
+          if (questionForRun === "") questionForRun = "Summarize the linked content.";
         }
         const engine = createEngine({ ...contextConfig, engine: engineKind });
-        const runSessionId =
-          sessionId.trim() === "" ? "lab-session" : sessionId.trim();
+        const runSessionId = sessionId.trim() === "" ? "lab-session" : sessionId.trim();
         const conceptPrompts = runClusters.map((cluster) =>
           cluster.description.trim() === ""
             ? cluster.name
@@ -453,6 +500,7 @@ export function AskPanel(props: LabPanelProps) {
           ...(conceptPrompts.length > 0 ? { conceptPrompts } : {}),
           ...(webSearch && webSearchAvailable ? { webSearch: true } : {}),
           ...(runHistory.length > 0 ? { history: runHistory } : {}),
+          ...(researchPlan !== undefined ? { researchPlan } : {}),
           onAnswerText: (text) => {
             setStreamingAnswer(text);
           },
@@ -461,8 +509,48 @@ export function AskPanel(props: LabPanelProps) {
           },
           signal: controller.signal,
         });
+        let claimChecks: readonly ClaimCheck[] | undefined;
+        let finalSteps: readonly TraceStep[] = outcome.steps;
+        let finalTotals = outcome.totals;
+        if (
+          (runMode === "deep" || runMode === "team") &&
+          outcome.answer.trim() !== "" &&
+          outcome.passages.length > 0
+        ) {
+          setLiveLog((previous) => [
+            ...previous.slice(-40),
+            "Checking claims against cited passages…",
+          ]);
+          try {
+            const checked = await checkAnswerClaims({
+              question: questionForRun,
+              answer: outcome.answer,
+              passages: outcome.passages,
+              aiConfig: aiForRequests,
+              engineKind: engine.kind,
+              signal: controller.signal,
+            });
+            if (checked.checks.some((check) => check.verdict !== "not_applicable")) {
+              claimChecks = checked.checks;
+              if (checked.step !== undefined) {
+                finalSteps = [...outcome.steps, checked.step];
+                finalTotals = sumTotals([outcome.totals, totalsFromSteps([checked.step])]);
+              }
+            }
+          } catch (cause) {
+            if (!isAbortError(cause)) {
+              setLiveLog((previous) => [
+                ...previous.slice(-40),
+                `Claim check skipped: ${errorMessage(cause)}`,
+              ]);
+            }
+          }
+        }
         const chat: ChatRecord = {
           ...outcome,
+          steps: finalSteps,
+          totals: finalTotals,
+          ...(claimChecks !== undefined ? { claimChecks } : {}),
           question: asked,
           id: `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
           createdAt: Date.now(),
@@ -485,6 +573,7 @@ export function AskPanel(props: LabPanelProps) {
         historyRef.current = nextHistory.slice(-6);
         appendChat(chat);
         setLastChatId(chat.id);
+        setFailedQuestion(null);
         setPendingQuestion(null);
         setStreamingAnswer("");
         notify(
@@ -494,9 +583,11 @@ export function AskPanel(props: LabPanelProps) {
           "success",
         );
       } catch (cause) {
+        setQuestion(asked);
+        setFailedQuestion(asked);
         if (isAbortError(cause)) {
           setErrorTone("info");
-          setError("Request cancelled.");
+          setError("Request cancelled. Your question is back in the box.");
         } else {
           setErrorTone("error");
           setError(errorMessage(cause, "The AI request failed."));
@@ -523,6 +614,7 @@ export function AskPanel(props: LabPanelProps) {
       engineKind,
       mode,
       notify,
+      planning,
       question,
       refreshSources,
       running,
@@ -584,6 +676,70 @@ export function AskPanel(props: LabPanelProps) {
     }
   }, [activeChat, aiForRequests, configIssue, notify, updateChat, verifying]);
 
+  const runClaimCheck = useCallback(async (): Promise<void> => {
+    if (activeChat === null || checkingClaims || running) return;
+    if (configIssue !== null) {
+      setErrorTone("error");
+      setError(configIssue);
+      return;
+    }
+    if (activeChat.passages.length === 0) {
+      notify("No retrieved passages are saved for this answer to check against.", "info");
+      return;
+    }
+    setCheckingClaims(true);
+    setError(null);
+    setErrorTone("error");
+    const controller = new AbortController();
+    try {
+      const result = await checkAnswerClaims({
+        question: activeChat.question,
+        answer: activeChat.answer,
+        passages: activeChat.passages,
+        aiConfig: aiForRequests,
+        engineKind: activeChat.engine,
+        signal: controller.signal,
+      });
+      const reviewable = result.checks.filter((check) => check.verdict !== "not_applicable");
+      if (reviewable.length === 0) {
+        notify("No source-grounded claims with citations were found to check.", "info");
+        return;
+      }
+      const updated: ChatRecord = {
+        ...activeChat,
+        claimChecks: result.checks,
+        ...(result.step !== undefined
+          ? {
+              steps: [...activeChat.steps, result.step],
+              totals: sumTotals([activeChat.totals, totalsFromSteps([result.step])]),
+            }
+          : {}),
+      };
+      updateChat(updated);
+      if (result.summary.needReview === 0) {
+        notify(
+          `Claim check: ${result.summary.supported} supported, ${result.summary.needReview} needing review.`,
+          "success",
+        );
+      } else {
+        notify(
+          `Claim check: ${result.summary.supported} supported, ${result.summary.needReview} need review.`,
+          "info",
+        );
+      }
+    } catch (cause) {
+      if (isAbortError(cause)) {
+        setErrorTone("info");
+        setError("Claim check cancelled.");
+      } else {
+        setErrorTone("error");
+        setError(errorMessage(cause, "Could not check claims for this answer."));
+      }
+    } finally {
+      setCheckingClaims(false);
+    }
+  }, [activeChat, aiForRequests, checkingClaims, configIssue, notify, running, updateChat]);
+
   const makeRecommendations = useCallback(async (): Promise<void> => {
     if (activeChat === null) {
       notify("Ask a question or open a saved chat first.", "info");
@@ -599,11 +755,7 @@ export function AskPanel(props: LabPanelProps) {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const result = await generateFollowUpQuestions(
-        aiForRequests,
-        activeChat,
-        controller.signal,
-      );
+      const result = await generateFollowUpQuestions(aiForRequests, activeChat, controller.signal);
       const updated: ChatRecord = {
         ...activeChat,
         recommendations: result.questions,
@@ -623,22 +775,13 @@ export function AskPanel(props: LabPanelProps) {
         setError("Suggestion generation cancelled.");
       } else {
         setErrorTone("error");
-        setError(
-          errorMessage(cause, "Could not generate follow-up questions."),
-        );
+        setError(errorMessage(cause, "Could not generate follow-up questions."));
       }
     } finally {
       setGeneratingRecommendations(false);
       abortRef.current = null;
     }
-  }, [
-    activeChat,
-    aiForRequests,
-    configIssue,
-    generatingRecommendations,
-    notify,
-    updateChat,
-  ]);
+  }, [activeChat, aiForRequests, configIssue, generatingRecommendations, notify, updateChat]);
 
   const saveMarkdown = useCallback(async (): Promise<void> => {
     if (activeChat === null) return;
@@ -646,27 +789,23 @@ export function AskPanel(props: LabPanelProps) {
     const markdown = chatToMarkdown(activeChat);
     setSavingMarkdown(true);
     try {
-      await addContextDoc(filename, markdown);
-      await refreshSources();
-      let written = false;
+      let writtenName: string | null = null;
       if (desktop.connected) {
-        written = await writeDesktopFile(filename, markdown);
+        writtenName = await writeDesktopFile(filename, markdown);
       }
-      if (!written)
-        downloadText(filename, markdown, "text/markdown;charset=utf-8");
+      if (writtenName === null) downloadText(filename, markdown, "text/markdown;charset=utf-8");
       notify(
-        `Created “${filename}” as an indexed source${written ? " in your Desktop folder" : " and downloaded it"}.`,
+        writtenName !== null
+          ? `Exported “${writtenName}” to your Desktop folder. It was not added to your sources.`
+          : `Exported “${filename}” and downloaded it. It was not added to your sources.`,
         "success",
       );
     } catch (cause) {
-      notify(
-        errorMessage(cause, "Could not create the Markdown document."),
-        "error",
-      );
+      notify(errorMessage(cause, "Could not export the Markdown document."), "error");
     } finally {
       setSavingMarkdown(false);
     }
-  }, [activeChat, desktop.connected, notify, refreshSources]);
+  }, [activeChat, desktop.connected, notify]);
 
   const copyAnswer = useCallback((): void => {
     if (activeChat === null) return;
@@ -680,17 +819,36 @@ export function AskPanel(props: LabPanelProps) {
       });
   }, [activeChat, notify]);
 
+  const handleAnswerClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>): void => {
+      if (activeChat === null) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const anchor = target?.closest<HTMLAnchorElement>('a[href^="#xolio-cite-"]');
+      if (anchor === null || anchor === undefined) return;
+      const number = parseCitationHref(anchor.getAttribute("href") ?? undefined);
+      if (number === null) return;
+      const passage = activeChat.passages[number - 1];
+      if (passage === undefined) return;
+      event.preventDefault();
+      setEvidenceNumber(number);
+    },
+    [activeChat],
+  );
+
   const audit =
     activeChat !== null
       ? auditCitations(activeChat.answer, activeChat.steps, activeChat.passages)
       : null;
   const citedPassages =
-    activeChat !== null
-      ? citedPassageList(activeChat.answer, activeChat.passages)
-      : [];
-  const deepMode = activeChat?.mode === "deep";
-  const researchQueries =
-    activeChat !== null ? researchQueriesFromSteps(activeChat.steps) : [];
+    activeChat !== null ? citedPassageList(activeChat.answer, activeChat.passages) : [];
+  const linkedAnswer = useMemo(
+    () => (activeChat === null ? "" : linkCitationsInMarkdown(activeChat.answer)),
+    [activeChat],
+  );
+  const evidencePassage =
+    activeChat !== null && evidenceNumber !== null
+      ? (activeChat.passages[evidenceNumber - 1] ?? null)
+      : null;
   const quoteAudit =
     activeChat !== null
       ? (activeChat.quoteAudit ??
@@ -699,6 +857,12 @@ export function AskPanel(props: LabPanelProps) {
           activeChat.passages.map((passage) => passage.text),
         ))
       : null;
+  const unverifiedQuotes = quoteAudit?.entries.filter((entry) => !entry.verified) ?? [];
+  const claimChecks = activeChat?.claimChecks ?? [];
+  const claimSummary = summarizeClaimChecks(claimChecks);
+  const reviewableClaims = claimChecks.filter((check) => check.verdict !== "not_applicable");
+  const deepMode = activeChat?.mode === "deep";
+  const researchQueries = activeChat !== null ? researchQueriesFromSteps(activeChat.steps) : [];
   const answerHeading =
     activeChat === null
       ? "Answer"
@@ -719,10 +883,30 @@ export function AskPanel(props: LabPanelProps) {
   return (
     <div className="lab-panel lab-chat-panel">
       <section className="lab-card lab-chat-shell">
-        <aside className="lab-chat-sidebar" aria-label="Chat history">
+        <div
+          className={`lab-chat-history-backdrop ${historyOpen ? "is-open" : ""}`}
+          aria-hidden="true"
+          onClick={() => {
+            setHistoryOpen(false);
+          }}
+        />
+        <aside
+          className={`lab-chat-sidebar ${historyOpen ? "is-open" : ""}`}
+          aria-label="Chat history"
+        >
           <div className="lab-chat-sidebar-head">
             <div className="lab-chat-sidebar-title">
               <MessageSquare size={16} /> Chats
+              <button
+                type="button"
+                className="lab-chat-sidebar-close"
+                aria-label="Close chat history"
+                onClick={() => {
+                  setHistoryOpen(false);
+                }}
+              >
+                <X size={16} />
+              </button>
             </div>
             <button
               type="button"
@@ -769,9 +953,7 @@ export function AskPanel(props: LabPanelProps) {
                 No chats yet. Ask a question about your sources to start one.
               </p>
             ) : filteredChats.length === 0 ? (
-              <p className="lab-chat-history-empty">
-                No chats match “{chatSearch.trim()}”.
-              </p>
+              <p className="lab-chat-history-empty">No chats match “{chatSearch.trim()}”.</p>
             ) : (
               filteredChats.map((chat) => (
                 <button
@@ -784,12 +966,9 @@ export function AskPanel(props: LabPanelProps) {
                     openSavedChat(chat);
                   }}
                 >
-                  <span className="lab-chat-history-title">
-                    {chat.question}
-                  </span>
+                  <span className="lab-chat-history-title">{chat.question}</span>
                   <span className="lab-chat-history-meta">
-                    {formatDate(chat.createdAt)} ·{" "}
-                    {chat.engine === "native" ? "Native" : "Meko"}
+                    {formatDate(chat.createdAt)} · {chat.engine === "native" ? "Native" : "Meko"}
                     {selectedContextChatSet.has(chat.id) ? " · in context" : ""}
                   </span>
                 </button>
@@ -802,9 +981,7 @@ export function AskPanel(props: LabPanelProps) {
                 <span className="lab-chat-save-status">
                   Saving to {desktop.folderName}/{XOLIO_LAB_FILE}
                 </span>
-                <span className="lab-chat-save-local">
-                  Local backup in this browser is on
-                </span>
+                <span className="lab-chat-save-local">Local backup in this browser is on</span>
               </>
             ) : desktop.supported ? (
               <>
@@ -827,13 +1004,11 @@ export function AskPanel(props: LabPanelProps) {
               </>
             ) : (
               <span className="lab-muted lab-small">
-                Desktop folders need Chrome or Edge; chats are still saved in
-                this browser.
+                Desktop folders need Chrome or Edge; chats are still saved in this browser.
               </span>
             )}
             <span className="lab-muted lab-small lab-chat-sidebar-count">
-              {activeSourceCount} active source
-              {activeSourceCount === 1 ? "" : "s"}
+              {sourceCount} indexed source{sourceCount === 1 ? "" : "s"}
             </span>
           </div>
         </aside>
@@ -847,10 +1022,18 @@ export function AskPanel(props: LabPanelProps) {
                   {engineKind === "native" ? "Native context" : "Meko context"}
                 </span>
                 <span className="lab-chip">{MODE_LABELS[mode]}</span>
-                <span className="lab-muted lab-small">
-                  {activeSourceCount} active source
-                  {activeSourceCount === 1 ? "" : "s"}
-                </span>
+                <button
+                  type="button"
+                  className="lab-chip lab-chip-button"
+                  title="Change clusters, answer mode, engine, and web search"
+                  onClick={() => {
+                    setOptionsOpen(true);
+                  }}
+                >
+                  {selectedClusters.length > 0
+                    ? `${selectedClusters.length} cluster${selectedClusters.length === 1 ? "" : "s"} · ${selectedClusterSourceIds.length} file${selectedClusterSourceIds.length === 1 ? "" : "s"}`
+                    : "All active sources"}
+                </button>
                 {activeChat?.webSearch === true && (
                   <span className="lab-chip lab-chip-web-search">
                     <Search size={12} /> Web search
@@ -858,45 +1041,43 @@ export function AskPanel(props: LabPanelProps) {
                 )}
                 {selectedContextChats.length > 0 && (
                   <span className="lab-chip lab-chip-context">
-                    <History size={12} /> {selectedContextChats.length} previous
-                    chat
+                    <History size={12} /> {selectedContextChats.length} previous chat
                     {selectedContextChats.length === 1 ? "" : "s"} as context
                   </span>
                 )}
               </div>
             </div>
             <div className="lab-chat-header-actions">
+              <button
+                type="button"
+                className="lab-btn lab-btn-small lab-chat-history-toggle"
+                aria-label="Open chat history"
+                aria-expanded={historyOpen}
+                onClick={() => {
+                  setHistoryOpen(true);
+                }}
+              >
+                <MessageSquare size={14} /> Chats
+              </button>
+              <button
+                type="button"
+                className="lab-btn lab-btn-small lab-ask-options-btn"
+                aria-haspopup="dialog"
+                aria-expanded={optionsOpen}
+                onClick={() => {
+                  setOptionsOpen(true);
+                }}
+              >
+                <SlidersHorizontal size={14} /> Options
+              </button>
               {activeChat !== null && (
-                <>
-                  <button
-                    type="button"
-                    className="lab-btn lab-btn-small"
-                    disabled={
-                      running ||
-                      generatingRecommendations ||
-                      configIssue !== null
-                    }
-                    onClick={() => {
-                      void makeRecommendations();
-                    }}
-                  >
-                    {generatingRecommendations ? (
-                      <Loader2 size={14} className="lab-spin" />
-                    ) : (
-                      <Sparkles size={14} />
-                    )}
-                    Suggest
-                  </button>
-                  <button
-                    type="button"
-                    className="lab-btn lab-btn-small"
-                    onClick={() => {
-                      setAuditOpen(true);
-                    }}
-                  >
-                    <Info size={14} /> Context &amp; audit
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="lab-btn lab-btn-small"
+                  onClick={() => { setAuditOpen(true); }}
+                >
+                  <Info size={14} /> Context &amp; audit
+                </button>
               )}
             </div>
           </header>
@@ -905,42 +1086,23 @@ export function AskPanel(props: LabPanelProps) {
             {configIssue !== null && (
               <div className="lab-alert lab-alert-warn">
                 <AlertTriangle size={15} /> {configIssue}{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => {
-                    goTab("settings");
-                  }}
-                >
+                <button type="button" className="lab-link-btn" onClick={() => { goTab("settings"); }}>
                   Open Settings
                 </button>
               </div>
             )}
             {engineKind === "meko" && mekoMissing && (
               <div className="lab-alert lab-alert-warn">
-                <AlertTriangle size={15} /> Meko needs an API key and a
-                datapack.{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => {
-                    goTab("settings");
-                  }}
-                >
+                <AlertTriangle size={15} /> Meko needs an API key and a datapack.{" "}
+                <button type="button" className="lab-link-btn" onClick={() => { goTab("settings"); }}>
                   Connect in Settings
                 </button>
               </div>
             )}
-            {activeSourceCount === 0 && (
+            {sourceCount === 0 && (
               <div className="lab-alert lab-alert-info">
                 <Info size={15} /> No sources are indexed yet.{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => {
-                    goTab("sources");
-                  }}
-                >
+                <button type="button" className="lab-link-btn" onClick={() => { goTab("sources"); }}>
                   Add sources
                 </button>{" "}
                 to give the agents something to read.
@@ -959,9 +1121,7 @@ export function AskPanel(props: LabPanelProps) {
                     void connectDesktopFolder();
                   }}
                 >
-                  {desktop.needsPermission
-                    ? "Grant permission"
-                    : "Choose folder"}
+                  {desktop.needsPermission ? "Grant permission" : "Choose folder"}
                 </button>
               </div>
             )}
@@ -973,9 +1133,8 @@ export function AskPanel(props: LabPanelProps) {
                 </div>
                 <h2>Ask your sources</h2>
                 <p className="lab-muted">
-                  Ask a question about your active books and Markdown sources,
-                  or request code and explanations. Chats are kept in the
-                  sidebar and saved with your Desktop file.
+                  Ask a question about your active books and Markdown sources, or request code and
+                  explanations. Chats are kept in the sidebar and saved with your Desktop file.
                 </p>
                 <div className="lab-chat-starters">
                   {STARTER_QUESTIONS.map((starter) => (
@@ -1013,9 +1172,7 @@ export function AskPanel(props: LabPanelProps) {
                   <div className="lab-chat-bubble-head">
                     <div className="lab-chat-working">
                       <strong>
-                        {streamingAnswer !== ""
-                          ? "Writing answer"
-                          : "Agents are working"}
+                        {streamingAnswer !== "" ? "Writing answer" : "Agents are working"}
                       </strong>
                       <Loader2 size={15} className="lab-spin" />
                     </div>
@@ -1042,9 +1199,7 @@ export function AskPanel(props: LabPanelProps) {
                   {liveLog.length > 0 && (
                     <details className="lab-chat-progress">
                       <summary>Progress</summary>
-                      <pre className="lab-pre lab-pre-small">
-                        {liveLog.join("\n")}
-                      </pre>
+                      <pre className="lab-pre lab-pre-small">{liveLog.join("\n")}</pre>
                     </details>
                   )}
                 </div>
@@ -1066,11 +1221,7 @@ export function AskPanel(props: LabPanelProps) {
                       </span>
                     </div>
                     <div className="lab-chat-actions">
-                      <button
-                        type="button"
-                        className="lab-btn lab-btn-small"
-                        onClick={copyAnswer}
-                      >
+                      <button type="button" className="lab-btn lab-btn-small" onClick={copyAnswer}>
                         <Copy size={13} /> Copy
                       </button>
                       <button
@@ -1080,9 +1231,7 @@ export function AskPanel(props: LabPanelProps) {
                         }`}
                         aria-pressed={activeChatInContext}
                         title="Include this chat's question and answer as context for future questions"
-                        onClick={() => {
-                          toggleContextChat(activeChat.id);
-                        }}
+                        onClick={() => { toggleContextChat(activeChat.id); }}
                       >
                         <History size={13} />{" "}
                         {activeChatInContext ? "In context" : "Use as context"}
@@ -1099,30 +1248,48 @@ export function AskPanel(props: LabPanelProps) {
                           <Sparkles size={13} /> Turn into answer
                         </button>
                       )}
-                      {activeChat.mode !== "examiner" &&
-                        activeChat.answer.trim() !== "" && (
-                          <button
-                            type="button"
-                            className="lab-btn lab-btn-small"
-                            disabled={
-                              running || verifying || configIssue !== null
-                            }
-                            onClick={() => {
-                              void verifyCurrentAnswer();
-                            }}
-                          >
-                            {verifying ? (
-                              <Loader2 size={13} className="lab-spin" />
-                            ) : (
-                              <Info size={13} />
-                            )}
-                            {verifying
-                              ? "Verifying…"
-                              : activeChat.review !== undefined
-                                ? "Re-verify"
-                                : "Verify"}
-                          </button>
-                        )}
+                      {activeChat.mode !== "examiner" && activeChat.answer.trim() !== "" && (
+                        <button
+                          type="button"
+                          className="lab-btn lab-btn-small"
+                          disabled={running || verifying || configIssue !== null}
+                          onClick={() => {
+                            void verifyCurrentAnswer();
+                          }}
+                        >
+                          {verifying ? (
+                            <Loader2 size={13} className="lab-spin" />
+                          ) : (
+                            <Info size={13} />
+                          )}
+                          {verifying
+                            ? "Verifying…"
+                            : activeChat.review !== undefined
+                              ? "Re-verify"
+                              : "Verify"}
+                        </button>
+                      )}
+                      {activeChat.answer.trim() !== "" && activeChat.passages.length > 0 && (
+                        <button
+                          type="button"
+                          className="lab-btn lab-btn-small"
+                          disabled={running || checkingClaims || configIssue !== null}
+                          onClick={() => {
+                            void runClaimCheck();
+                          }}
+                        >
+                          {checkingClaims ? (
+                            <Loader2 size={13} className="lab-spin" />
+                          ) : (
+                            <Info size={13} />
+                          )}
+                          {checkingClaims
+                            ? "Checking claims…"
+                            : activeChat.claimChecks !== undefined
+                              ? "Re-check claims"
+                              : "Check claims"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="lab-btn lab-btn-small"
@@ -1150,28 +1317,147 @@ export function AskPanel(props: LabPanelProps) {
                         ) : (
                           <FileText size={13} />
                         )}
-                        {savingMarkdown ? "Creating…" : "Create .md"}
+                        {savingMarkdown ? "Exporting…" : "Export .md"}
                       </button>
                     </div>
                   </div>
-                  <MarkdownText
-                    text={
-                      activeChat.answer !== ""
-                        ? activeChat.answer
-                        : "(no answer text)"
-                    }
-                    className="lab-chat-markdown ai-answer lab-markdown"
-                  />
+                  <div className="lab-answer-body" onClick={handleAnswerClick}>
+                    <MarkdownText
+                      text={linkedAnswer !== "" ? linkedAnswer : "(no answer text)"}
+                      className="lab-chat-markdown ai-answer lab-markdown"
+                    />
+                  </div>
                   {activeChat.review !== undefined && (
                     <div
                       className={`lab-review-badge ${
-                        activeChat.review.issues.length > 0 &&
-                        !activeChat.review.revised
+                        activeChat.review.issues.length > 0 && !activeChat.review.revised
                           ? "is-warn"
                           : "is-ok"
                       }`}
                     >
                       {reviewBadgeLabel(activeChat.review)}
+                    </div>
+                  )}
+                  {activeChat.initialAnswer !== undefined &&
+                    activeChat.initialAnswer !== activeChat.answer && (
+                      <details className="lab-chat-revision">
+                        <summary>Original answer before Examiner revision</summary>
+                        <div className="lab-answer-body" onClick={handleAnswerClick}>
+                          <MarkdownText
+                            text={linkCitationsInMarkdown(activeChat.initialAnswer)}
+                            className="lab-markdown"
+                          />
+                        </div>
+                      </details>
+                    )}
+                  {deepMode && researchQueries.length > 0 && (
+                    <p className="lab-muted lab-small">
+                      Plan queries: {researchQueries.join(" · ")}
+                    </p>
+                  )}
+                  {quoteAudit !== null && quoteAudit.total > 0 && (
+                    <div
+                      className={`lab-quote-audit ${
+                        quoteAudit.unverified > 0 ? "is-warn" : "is-ok"
+                      }`}
+                    >
+                      <span>
+                        Quote check: {quoteAudit.verified}/{quoteAudit.total} quoted{" "}
+                        {quoteAudit.total === 1 ? "span" : "spans"} found in the retrieved sources.
+                      </span>
+                      {unverifiedQuotes.length > 0 && (
+                        <details>
+                          <summary>
+                            {unverifiedQuotes.length} quote
+                            {unverifiedQuotes.length === 1 ? "" : "s"} not found — review
+                          </summary>
+                          <ul>
+                            {unverifiedQuotes.map((entry, index) => (
+                              <li key={`${index}:${entry.quote}`}>“{entry.quote}”</li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </div>
+                  )}
+                  {claimChecks.length > 0 && (
+                    <div
+                      className={`lab-claim-check ${claimSummary.needReview > 0 ? "is-warn" : "is-ok"}`}
+                    >
+                      <div className="lab-claim-check-head">
+                        <div className="lab-claim-check-title">
+                          <strong>Claim check</strong>{" "}
+                          <span className="lab-muted lab-small">AI citation check · not proof</span>
+                        </div>
+                        <div className="lab-claim-counts">
+                          <span className="lab-claim-count is-supported">
+                            {claimSummary.supported} supported
+                          </span>
+                          {claimSummary.partial > 0 && (
+                            <span className="lab-claim-count is-partial">
+                              {claimSummary.partial} partial
+                            </span>
+                          )}
+                          {claimSummary.unsupported > 0 && (
+                            <span className="lab-claim-count is-unsupported">
+                              {claimSummary.unsupported} unsupported
+                            </span>
+                          )}
+                          {claimSummary.noCitation > 0 && (
+                            <span className="lab-claim-count is-no-citation">
+                              {claimSummary.noCitation} no citation
+                            </span>
+                          )}
+                          {claimSummary.unchecked > 0 && (
+                            <span className="lab-claim-count is-unchecked">
+                              {claimSummary.unchecked} unchecked
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <details open={claimSummary.needReview > 0}>
+                        <summary>
+                          {claimSummary.needReview > 0
+                            ? `${claimSummary.needReview} claim${claimSummary.needReview === 1 ? "" : "s"} need review`
+                            : `${reviewableClaims.length} reviewed claim${reviewableClaims.length === 1 ? "" : "s"}`}
+                        </summary>
+                        <ul className="lab-claim-list">
+                          {reviewableClaims.map((check) => (
+                            <li key={check.id} className={`lab-claim-item is-${check.verdict}`}>
+                              <span className="lab-claim-verdict">
+                                {CLAIM_VERDICT_LABELS[check.verdict]}
+                              </span>
+                              <div className="lab-claim-copy">
+                                <p>{check.claim}</p>
+                                {check.note !== undefined && check.note !== "" && (
+                                  <span className="lab-claim-note">{check.note}</span>
+                                )}
+                                {check.citations.length > 0 && (
+                                  <div className="lab-claim-cites">
+                                    {check.citations.map((number) => {
+                                      const passage = activeChat.passages[number - 1];
+                                      return passage !== undefined ? (
+                                        <button
+                                          key={number}
+                                          type="button"
+                                          className="lab-claim-cite"
+                                          onClick={() => { setEvidenceNumber(number); }}
+                                        >
+                                          [{number}]
+                                        </button>
+                                      ) : (
+                                        <span key={number} className="lab-claim-cite is-missing">
+                                          [{number}]
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
                     </div>
                   )}
                   {citedPassages.length > 0 && (
@@ -1180,49 +1466,37 @@ export function AskPanel(props: LabPanelProps) {
                       <ol>
                         {citedPassages.map(({ number, passage }) => (
                           <li key={number}>
-                            <span className="lab-chat-source-num">
-                              [{number}]
-                            </span>{" "}
-                            <span className="lab-chat-source-title">
-                              {passage.ref.sourceTitle}
-                            </span>{" "}
-                            <span className="lab-muted lab-small">
-                              {passage.ref.label}
-                            </span>
+                            <button
+                              type="button"
+                              className="lab-chat-source-btn"
+                              onClick={() => { setEvidenceNumber(number); }}
+                            >
+                              <span className="lab-chat-source-num">[{number}]</span>{" "}
+                              <span className="lab-chat-source-title">
+                                {passage.ref.sourceTitle}
+                              </span>{" "}
+                              <span className="lab-muted lab-small">{passage.ref.label}</span>
+                            </button>
                           </li>
                         ))}
                       </ol>
                     </div>
                   )}
-                  {(examVisible ||
-                    evidenceVisible ||
-                    (deepMode && researchQueries.length > 0)) && (
+                  {(examVisible || evidenceVisible || (deepMode && researchQueries.length > 0)) && (
                     <details className="lab-chat-details">
                       <summary>
-                        {deepMode
-                          ? "Research dossier & trail"
-                          : "Review & evidence"}
+                        {deepMode ? "Research dossier & trail" : "Review & evidence"}
                       </summary>
                       {examVisible && (
                         <>
                           <h4>Examiner review</h4>
-                          <MarkdownText
-                            text={activeChat.exam ?? ""}
-                            className="lab-markdown"
-                          />
+                          <MarkdownText text={activeChat.exam ?? ""} className="lab-markdown" />
                         </>
                       )}
                       {evidenceVisible && (
                         <>
-                          <h4>
-                            {deepMode
-                              ? "Research dossier"
-                              : "Researcher evidence"}
-                          </h4>
-                          <MarkdownText
-                            text={activeChat.evidence}
-                            className="lab-markdown"
-                          />
+                          <h4>{deepMode ? "Research dossier" : "Researcher evidence"}</h4>
+                          <MarkdownText text={activeChat.evidence} className="lab-markdown" />
                         </>
                       )}
                       {deepMode && researchQueries.length > 0 && (
@@ -1235,21 +1509,14 @@ export function AskPanel(props: LabPanelProps) {
                           </ol>
                           <p className="lab-muted lab-small">
                             {activeChat.passages.length} passage
-                            {activeChat.passages.length === 1 ? "" : "s"}{" "}
-                            examined across{" "}
+                            {activeChat.passages.length === 1 ? "" : "s"} examined across{" "}
                             {
-                              new Set(
-                                activeChat.passages.map(
-                                  (passage) => passage.ref.sourceId,
-                                ),
-                              ).size
+                              new Set(activeChat.passages.map((passage) => passage.ref.sourceId))
+                                .size
                             }{" "}
                             source
-                            {new Set(
-                              activeChat.passages.map(
-                                (passage) => passage.ref.sourceId,
-                              ),
-                            ).size === 1
+                            {new Set(activeChat.passages.map((passage) => passage.ref.sourceId))
+                              .size === 1
                               ? ""
                               : "s"}
                             .
@@ -1266,10 +1533,7 @@ export function AskPanel(props: LabPanelProps) {
               (generatingRecommendations ||
                 (activeChat.recommendations !== undefined &&
                   activeChat.recommendations.length > 0)) && (
-                <section
-                  className="lab-chat-suggestions"
-                  aria-label="Suggested questions"
-                >
+                <section className="lab-chat-suggestions" aria-label="Suggested questions">
                   <div className="lab-chat-suggestions-head">
                     <div>
                       <Sparkles size={15} />{" "}
@@ -1296,8 +1560,7 @@ export function AskPanel(props: LabPanelProps) {
                   </div>
                   {generatingRecommendations && (
                     <p className="lab-muted lab-small">
-                      Asking the model for useful follow-ups from this answer
-                      and its context…
+                      Asking the model for useful follow-ups from this answer and its context…
                     </p>
                   )}
                   {!generatingRecommendations &&
@@ -1314,9 +1577,7 @@ export function AskPanel(props: LabPanelProps) {
                               void handleRun(followUp);
                             }}
                           >
-                            <span className="lab-chat-suggestion-num">
-                              {index + 1}
-                            </span>
+                            <span className="lab-chat-suggestion-num">{index + 1}</span>
                             <span>{followUp}</span>
                             <span className="lab-chat-suggestion-cta">Ask</span>
                           </button>
@@ -1326,12 +1587,9 @@ export function AskPanel(props: LabPanelProps) {
                   {activeChat.recommendationUsage !== undefined && (
                     <p className="lab-muted lab-small">
                       Generated with {activeChat.recommendationUsage.model} ·{" "}
-                      {formatTokens(activeChat.recommendationUsage.inputTokens)}{" "}
-                      in /{" "}
-                      {formatTokens(
-                        activeChat.recommendationUsage.outputTokens,
-                      )}{" "}
-                      out · {formatUsd(activeChat.recommendationUsage.costUsd)}
+                      {formatTokens(activeChat.recommendationUsage.inputTokens)} in /{" "}
+                      {formatTokens(activeChat.recommendationUsage.outputTokens)} out ·{" "}
+                      {formatUsd(activeChat.recommendationUsage.costUsd)}
                     </p>
                   )}
                 </section>
@@ -1341,19 +1599,21 @@ export function AskPanel(props: LabPanelProps) {
               <div
                 className={`lab-alert ${errorTone === "info" ? "lab-alert-info" : "lab-alert-error"}`}
               >
-                {errorTone === "info" ? (
-                  <Info size={15} />
-                ) : (
-                  <AlertTriangle size={15} />
-                )}{" "}
-                {error}{" "}
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => {
-                    setError(null);
-                  }}
-                >
+                {errorTone === "info" ? <Info size={15} /> : <AlertTriangle size={15} />} {error}{" "}
+                {failedQuestion !== null && !running && (
+                  <button
+                    type="button"
+                    className="lab-link-btn"
+                    disabled={configIssue !== null}
+                    onClick={() => {
+                      setError(null);
+                      void handleRun(failedQuestion);
+                    }}
+                  >
+                    Retry
+                  </button>
+                )}
+                <button type="button" className="lab-link-btn" onClick={() => { setError(null); }}>
                   Dismiss
                 </button>
               </div>
@@ -1361,225 +1621,6 @@ export function AskPanel(props: LabPanelProps) {
           </div>
 
           <footer className="lab-chat-composer-wrap">
-            <div className="lab-chat-concepts">
-              <div className="lab-chat-concepts-head">
-                <span>
-                  <Sparkles size={13} /> Concept clusters
-                </span>
-                <span className="lab-muted lab-small">
-                  {selectedClusters.length > 0
-                    ? `${selectedClusters.length} selected · ${selectedClusterSourceIds.length} file${
-                        selectedClusterSourceIds.length === 1 ? "" : "s"
-                      }`
-                    : "Using all active sources"}
-                </span>
-              </div>
-              {clusters.length === 0 ? (
-                <button
-                  type="button"
-                  className="lab-link-btn"
-                  onClick={() => {
-                    goTab("sources");
-                  }}
-                >
-                  Create clusters in Sources
-                </button>
-              ) : (
-                <div className="lab-chip-row">
-                  {clusters.map((cluster) => {
-                    const selected = selectedClusterIds.includes(cluster.id);
-                    return (
-                      <button
-                        key={cluster.id}
-                        type="button"
-                        className={`lab-cluster-chip ${selected ? "is-active" : ""}`}
-                        aria-pressed={selected}
-                        title={cluster.description || `${cluster.name} cluster`}
-                        disabled={running}
-                        onClick={() => {
-                          toggleCluster(cluster.id);
-                        }}
-                      >
-                        <span>{cluster.name}</span>
-                        <span className="lab-cluster-count">
-                          {cluster.sourceIds.length}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {selectedClusters.length > 0 &&
-                selectedClusterSourceIds.length === 0 && (
-                  <p className="lab-muted lab-small">
-                    The selected clusters have no files assigned yet. Add files
-                    in Sources.
-                  </p>
-                )}
-              <label
-                className={`lab-chat-web-search ${webSearch && webSearchAvailable ? "is-active" : ""}`}
-                title={
-                  webSearchAvailable
-                    ? "Use the provider's live web-search tool for this question."
-                    : "Available with DeepSeek Flash, OpenAI, Anthropic, or Google Gemini."
-                }
-              >
-                <input
-                  type="checkbox"
-                  checked={webSearch && webSearchAvailable}
-                  disabled={running || !webSearchAvailable}
-                  onChange={(event) => {
-                    setWebSearch(event.target.checked);
-                  }}
-                />
-                <Search size={13} />
-                <span>Search web</span>
-              </label>
-              {!webSearchAvailable && (
-                <span className="lab-chat-web-search-note">
-                  DeepSeek Flash, OpenAI, Anthropic, or Gemini
-                </span>
-              )}
-            </div>
-            <div className="lab-chat-context">
-              <div className="lab-chat-context-head">
-                <span>
-                  <History size={13} /> Previous chat context
-                </span>
-                <span className="lab-muted lab-small">
-                  {selectedContextChats.length === 0
-                    ? "Open thread only"
-                    : `${selectedContextChats.length} chat${
-                        selectedContextChats.length === 1 ? "" : "s"
-                      } included in future answers`}
-                </span>
-              </div>
-              {chats.length === 0 ? (
-                <p className="lab-muted lab-small">
-                  Saved chats you pick here will be given to the agents as
-                  context for future questions.
-                </p>
-              ) : (
-                <details className="lab-chat-context-picker">
-                  <summary>
-                    {selectedContextChats.length > 0
-                      ? `Edit selected chats (${selectedContextChats.length} of ${chats.length})`
-                      : `Choose from ${chats.length} saved chat${chats.length === 1 ? "" : "s"}`}
-                  </summary>
-                  <div
-                    className="lab-context-chat-list"
-                    role="group"
-                    aria-label="Previous chats to include as context"
-                  >
-                    {sortedChats.map((chat) => {
-                      const selected = selectedContextChatSet.has(chat.id);
-                      return (
-                        <label
-                          key={chat.id}
-                          className={`lab-context-chat-item ${selected ? "is-selected" : ""}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selected}
-                            disabled={running}
-                            onChange={() => {
-                              toggleContextChat(chat.id);
-                            }}
-                          />
-                          <span className="lab-context-chat-copy">
-                            <span className="lab-context-chat-title">
-                              {chat.question}
-                            </span>
-                            <span className="lab-context-chat-meta">
-                              {formatDate(chat.createdAt)} ·{" "}
-                              {chat.engine === "native" ? "Native" : "Meko"}
-                              {chat.id === activeChat?.id
-                                ? " · current thread (already included)"
-                                : ""}
-                            </span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  {selectedContextChats.length > 0 && (
-                    <button
-                      type="button"
-                      className="lab-link-btn"
-                      disabled={running}
-                      onClick={clearContextChats}
-                    >
-                      Clear selected chats
-                    </button>
-                  )}
-                </details>
-              )}
-            </div>
-            <details className="lab-chat-options">
-              <summary>Options</summary>
-              <div className="lab-chat-options-grid">
-                <label className="lab-field">
-                  <span className="lab-field-label">Agent mode</span>
-                  <select
-                    value={mode}
-                    disabled={running}
-                    onChange={(event) => {
-                      setMode(event.target.value as AgentMode);
-                    }}
-                  >
-                    {MODE_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="lab-field">
-                  <span className="lab-field-label">Context engine</span>
-                  <select
-                    value={engineKind}
-                    disabled={running}
-                    onChange={(event) => {
-                      setEngineOverride(event.target.value as EngineKind);
-                    }}
-                  >
-                    <option value="native">Native · local BM25</option>
-                    <option value="meko">Meko · cloud context</option>
-                  </select>
-                </label>
-                <label className="lab-field">
-                  <span className="lab-field-label">Session id</span>
-                  <div className="lab-inline-control">
-                    <input
-                      type="text"
-                      value={sessionId}
-                      disabled={running}
-                      onChange={(event) => {
-                        setSessionId(event.target.value);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="lab-btn"
-                      disabled={running}
-                      onClick={() => {
-                        setSessionId(createSessionId());
-                      }}
-                    >
-                      New
-                    </button>
-                  </div>
-                </label>
-              </div>
-              {mode === "deep" && (
-                <p className="lab-muted lab-small">
-                  Deep research plans sub-queries, searches each, drafts a cited
-                  dossier, then writes the answer. It runs several model calls —
-                  slower and costs more.
-                </p>
-              )}
-            </details>
-
             <div className="lab-chat-composer">
               <textarea
                 ref={questionInputRef}
@@ -1591,17 +1632,11 @@ export function AskPanel(props: LabPanelProps) {
                     : "Ask a question or request code…"
                 }
                 disabled={running}
-                onChange={(event) => {
-                  setQuestion(event.target.value);
-                }}
+                onChange={(event) => { setQuestion(event.target.value); }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
-                    if (
-                      !running &&
-                      question.trim() !== "" &&
-                      configIssue === null
-                    ) {
+                    if (!running && question.trim() !== "" && configIssue === null) {
                       void handleRun();
                     }
                   }
@@ -1612,11 +1647,7 @@ export function AskPanel(props: LabPanelProps) {
                   <button
                     type="button"
                     className="lab-btn lab-chat-suggest-btn"
-                    disabled={
-                      running ||
-                      generatingRecommendations ||
-                      configIssue !== null
-                    }
+                    disabled={running || generatingRecommendations || configIssue !== null}
                     title="Generate suggested follow-up questions"
                     onClick={() => {
                       void makeRecommendations();
@@ -1642,39 +1673,30 @@ export function AskPanel(props: LabPanelProps) {
                   <button
                     type="button"
                     className="lab-btn lab-btn-primary"
-                    disabled={question.trim() === "" || configIssue !== null}
+                    disabled={question.trim() === "" || configIssue !== null || planning}
                     onClick={() => {
                       void handleRun();
                     }}
                   >
-                    <Search size={15} /> Ask
+                    {planning ? <Loader2 size={15} className="lab-spin" /> : <Search size={15} />}
+                    {planning ? "Planning…" : "Ask"}
                   </button>
                 )}
               </div>
             </div>
-            <p className="lab-chat-hint">
-              Enter to send · Shift+Enter for a new line
-            </p>
+            <p className="lab-chat-hint">Enter to send · Shift+Enter for a new line</p>
           </footer>
         </div>
       </section>
 
       {auditOpen && activeChat !== null && (
-        <div
-          className="lab-audit-backdrop"
-          onClick={() => {
-            setAuditOpen(false);
-          }}
-          role="presentation"
-        >
+        <div className="lab-audit-backdrop" onClick={() => { setAuditOpen(false); }} role="presentation">
           <aside
             className="lab-audit-drawer"
             role="dialog"
             aria-modal="true"
             aria-label="Context and audit"
-            onClick={(event) => {
-              event.stopPropagation();
-            }}
+            onClick={(event) => { event.stopPropagation(); }}
           >
             <header className="lab-audit-drawer-head">
               <div>
@@ -1685,9 +1707,7 @@ export function AskPanel(props: LabPanelProps) {
                 type="button"
                 className="lab-btn lab-btn-small"
                 aria-label="Close context and audit"
-                onClick={() => {
-                  setAuditOpen(false);
-                }}
+                onClick={() => { setAuditOpen(false); }}
               >
                 <X size={15} /> Close
               </button>
@@ -1698,9 +1718,7 @@ export function AskPanel(props: LabPanelProps) {
                 <div className="lab-note-row">
                   <span className="lab-badge">Concepts</span>
                   {clusters
-                    .filter((cluster) =>
-                      activeChat.clusterIds?.includes(cluster.id),
-                    )
+                    .filter((cluster) => activeChat.clusterIds?.includes(cluster.id))
                     .map((cluster) => (
                       <span key={cluster.id} className="lab-chip">
                         {cluster.name}
@@ -1710,20 +1728,13 @@ export function AskPanel(props: LabPanelProps) {
               )}
               {(activeChat.contextChatIds?.length ?? 0) > 0 && (
                 <section className="lab-detail-section">
-                  <h3>
-                    Previous chats used as context (
-                    {activeChat.contextChatIds?.length ?? 0})
-                  </h3>
+                  <h3>Previous chats used as context ({activeChat.contextChatIds?.length ?? 0})</h3>
                   <div className="lab-note-row">
                     {activeChat.contextChatIds
                       ?.map((id) => chats.find((chat) => chat.id === id))
                       .filter((chat): chat is ChatRecord => chat !== undefined)
                       .map((chat) => (
-                        <span
-                          key={chat.id}
-                          className="lab-chip"
-                          title={chat.question}
-                        >
+                        <span key={chat.id} className="lab-chip" title={chat.question}>
                           {chat.question}
                         </span>
                       ))}
@@ -1735,9 +1746,7 @@ export function AskPanel(props: LabPanelProps) {
                 <span>{activeChat.passages.length} passages</span>
                 <span>{activeChat.memoriesWritten?.length ?? 0} memories</span>
                 <span>{formatTokens(activeChat.totals.inputTokens)} input</span>
-                <span>
-                  {formatTokens(activeChat.totals.outputTokens)} output
-                </span>
+                <span>{formatTokens(activeChat.totals.outputTokens)} output</span>
                 <span>{formatUsd(activeChat.totals.costUsd)}</span>
                 <span>{formatMs(activeChat.totals.latencyMs)}</span>
               </div>
@@ -1755,15 +1764,9 @@ export function AskPanel(props: LabPanelProps) {
                 <section className="lab-detail-section">
                   <h3>Citation audit</h3>
                   <div className="lab-note-row">
-                    <span className="lab-chip">
-                      {audit.citations.length} citations
-                    </span>
-                    <span className="lab-chip lab-chip-ok">
-                      {audit.citedRefs.length} matched
-                    </span>
-                    <span className="lab-chip">
-                      {audit.uncitedRefs.length} uncited
-                    </span>
+                    <span className="lab-chip">{audit.citations.length} citations</span>
+                    <span className="lab-chip lab-chip-ok">{audit.citedRefs.length} matched</span>
+                    <span className="lab-chip">{audit.uncitedRefs.length} uncited</span>
                     {audit.unknown.length > 0 && (
                       <span className="lab-chip lab-chip-warn">
                         Unmatched: {audit.unknown.slice(0, 4).join(", ")}
@@ -1772,78 +1775,43 @@ export function AskPanel(props: LabPanelProps) {
                   </div>
                   {audit.citedRefs.length > 0 && (
                     <p className="lab-muted lab-small">
-                      Matched:{" "}
-                      {audit.citedRefs.map((ref) => ref.label).join(" · ")}
+                      Matched: {audit.citedRefs.map((ref) => ref.label).join(" · ")}
                     </p>
-                  )}
-                  {quoteAudit !== null && quoteAudit.total > 0 && (
-                    <>
-                      <div className="lab-note-row">
-                        <span className="lab-chip">
-                          {quoteAudit.total} quotes checked
-                        </span>
-                        <span className="lab-chip lab-chip-ok">
-                          {quoteAudit.verified} verified
-                        </span>
-                        {quoteAudit.unverified > 0 && (
-                          <span className="lab-chip lab-chip-warn">
-                            {quoteAudit.unverified} not found in source
-                          </span>
-                        )}
-                      </div>
-                      {quoteAudit.unverified > 0 && (
-                        <p className="lab-muted lab-small">
-                          Not found:{" "}
-                          {quoteAudit.entries
-                            .filter((entry) => !entry.verified)
-                            .map((entry) => `“${entry.quote}”`)
-                            .join(" · ")}
-                        </p>
-                      )}
-                    </>
                   )}
                 </section>
               )}
               <section className="lab-detail-section">
                 <h3>Retrieved context ({activeChat.passages.length})</h3>
                 {activeChat.passages.length === 0 ? (
-                  <p className="lab-muted lab-small">
-                    No passages were retrieved.
-                  </p>
+                  <p className="lab-muted lab-small">No passages were retrieved.</p>
                 ) : (
                   <div className="lab-passages">
-                    {activeChat.passages.map(
-                      (passage: RetrievedPassage, index: number) => (
-                        <article
-                          key={`${passage.chunkId ?? passage.memoryId ?? index}`}
-                          className="lab-passage"
-                        >
-                          <header>
-                            <span className="lab-passage-label">
-                              {passage.ref.label}
-                            </span>
-                            <span className="lab-muted lab-small">
-                              {passage.ref.sourceTitle} ·{" "}
-                              {passage.ref.chapterTitle} · score{" "}
-                              {passage.score.toFixed(2)}
-                            </span>
-                          </header>
-                          <MarkdownText
-                            text={passage.text}
-                            className="lab-passage-text lab-markdown"
-                            cache
-                          />
-                        </article>
-                      ),
-                    )}
+                    {activeChat.passages.map((passage: RetrievedPassage, index: number) => (
+                      <article
+                        key={`${passage.chunkId ?? passage.memoryId ?? index}`}
+                        className="lab-passage"
+                      >
+                        <header>
+                          <span className="lab-passage-label">{passage.ref.label}</span>
+                          <span className="lab-muted lab-small">
+                            {passage.ref.sourceTitle} · {passage.ref.chapterTitle} · score{" "}
+                            {passage.score.toFixed(2)}
+                          </span>
+                        </header>
+                        <MarkdownText
+                          text={passage.text}
+                          className="lab-passage-text lab-markdown"
+                          cache
+                        />
+                      </article>
+                    ))}
                   </div>
                 )}
               </section>
               {(activeChat.memoriesWritten?.length ?? 0) > 0 && (
                 <section className="lab-detail-section">
                   <h3>
-                    <Brain size={16} /> Memory links (
-                    {activeChat.memoriesWritten?.length ?? 0})
+                    <Brain size={16} /> Memory links ({activeChat.memoriesWritten?.length ?? 0})
                   </h3>
                   <div className="lab-memory-list">
                     {activeChat.memoriesWritten?.map((item) => (
@@ -1857,14 +1825,9 @@ export function AskPanel(props: LabPanelProps) {
                           )}
                           <span className="lab-muted lab-small">{item.id}</span>
                         </div>
-                        <MarkdownText
-                          text={item.text}
-                          className="lab-markdown"
-                        />
+                        <MarkdownText text={item.text} className="lab-markdown" />
                         {item.refs !== undefined && item.refs.length > 0 && (
-                          <p className="lab-muted lab-small">
-                            Refs: {refsLabel(item.refs)}
-                          </p>
+                          <p className="lab-muted lab-small">Refs: {refsLabel(item.refs)}</p>
                         )}
                       </article>
                     ))}
@@ -1888,57 +1851,44 @@ export function AskPanel(props: LabPanelProps) {
                       </tr>
                     </thead>
                     <tbody>
-                      {activeChat.steps.map(
-                        (step: TraceStep, index: number) => (
-                          <tr key={step.id}>
-                            <td>{index + 1}</td>
-                            <td>{step.agent}</td>
-                            <td>
-                              {step.action}
-                              {step.usedInAnswer === true && (
-                                <span className="lab-badge lab-badge-ok lab-badge-tiny">
-                                  in answer
-                                </span>
-                              )}
-                            </td>
-                            <td>
-                              {step.inputTokens > 0 || step.outputTokens > 0
-                                ? `${step.inputTokens.toLocaleString()} / ${step.outputTokens.toLocaleString()}`
-                                : "—"}
-                            </td>
-                            <td>
-                              {step.costUsd !== undefined
-                                ? formatUsd(step.costUsd)
-                                : "—"}
-                            </td>
-                            <td>{formatMs(step.latencyMs)}</td>
-                            <td>
-                              {step.refs.length > 0 && (
-                                <div>Refs: {refsLabel(step.refs)}</div>
-                              )}
-                              {step.memoryIds.length > 0 && (
-                                <div className="lab-muted">
-                                  Memory ids:{" "}
-                                  {step.memoryIds
-                                    .map((id) => id.slice(-8))
-                                    .join(", ")}
-                                </div>
-                              )}
-                            </td>
-                            <td>
-                              {step.detail}
-                              {step.text !== undefined && step.text !== "" && (
-                                <details>
-                                  <summary>View step text</summary>
-                                  <pre className="lab-pre lab-pre-small">
-                                    {step.text}
-                                  </pre>
-                                </details>
-                              )}
-                            </td>
-                          </tr>
-                        ),
-                      )}
+                      {activeChat.steps.map((step: TraceStep, index: number) => (
+                        <tr key={step.id}>
+                          <td>{index + 1}</td>
+                          <td>{step.agent}</td>
+                          <td>
+                            {step.action}
+                            {step.usedInAnswer === true && (
+                              <span className="lab-badge lab-badge-ok lab-badge-tiny">
+                                in answer
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            {step.inputTokens > 0 || step.outputTokens > 0
+                              ? `${step.inputTokens.toLocaleString()} / ${step.outputTokens.toLocaleString()}`
+                              : "—"}
+                          </td>
+                          <td>{step.costUsd !== undefined ? formatUsd(step.costUsd) : "—"}</td>
+                          <td>{formatMs(step.latencyMs)}</td>
+                          <td>
+                            {step.refs.length > 0 && <div>Refs: {refsLabel(step.refs)}</div>}
+                            {step.memoryIds.length > 0 && (
+                              <div className="lab-muted">
+                                Memory ids: {step.memoryIds.map((id) => id.slice(-8)).join(", ")}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {step.detail}
+                            {step.text !== undefined && step.text !== "" && (
+                              <details>
+                                <summary>View step text</summary>
+                                <pre className="lab-pre lab-pre-small">{step.text}</pre>
+                              </details>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -1946,6 +1896,69 @@ export function AskPanel(props: LabPanelProps) {
             </div>
           </aside>
         </div>
+      )}
+      {optionsOpen && (
+        <AskOptionsModal
+          mode={mode}
+          onModeChange={setMode}
+          engineKind={engineKind}
+          onEngineChange={setEngineOverride}
+          webSearch={webSearch}
+          onWebSearchChange={setWebSearch}
+          webSearchAvailable={webSearchAvailable}
+          clusters={clusters}
+          selectedClusterIds={selectedClusterIds}
+          onToggleCluster={toggleCluster}
+          onClearClusters={clearClusters}
+          chats={sortedChats}
+          activeChatId={activeChat?.id ?? null}
+          contextChatIds={contextChatIds}
+          onToggleContextChat={toggleContextChat}
+          onClearContextChats={clearContextChats}
+          running={running}
+          onClose={() => {
+            setOptionsOpen(false);
+          }}
+        />
+      )}
+      {evidencePassage !== null && evidenceNumber !== null && (
+        <CitationEvidenceModal
+          number={evidenceNumber}
+          passage={evidencePassage}
+          onClose={() => {
+            setEvidenceNumber(null);
+          }}
+          onOpenSource={(passage) => {
+            setEvidenceNumber(null);
+            onOpenPassage(passage);
+          }}
+        />
+      )}
+      {pendingPlan !== null && (
+        <ResearchPlanModal
+          question={pendingPlan.question}
+          plannedQueries={pendingPlan.plan.queries}
+          {...(pendingPlan.plan.step !== undefined ? { planStep: pendingPlan.plan.step } : {})}
+          aiConfig={aiForRequests}
+          scopeLabel={
+            selectedClusters.length > 0
+              ? `${selectedClusters.length} cluster${selectedClusters.length === 1 ? "" : "s"} · ${selectedClusterSourceIds.length} file${selectedClusterSourceIds.length === 1 ? "" : "s"}`
+              : `${sourceCount} indexed source${sourceCount === 1 ? "" : "s"}`
+          }
+          webSearch={webSearch}
+          webSearchAvailable={webSearchAvailable}
+          onCancel={() => {
+            setPendingPlan(null);
+          }}
+          onRun={(queries) => {
+            const current = pendingPlan;
+            setPendingPlan(null);
+            void handleRun(current.question, "deep", {
+              queries,
+              ...(current.plan.step !== undefined ? { step: current.plan.step } : {}),
+            });
+          }}
+        />
       )}
     </div>
   );

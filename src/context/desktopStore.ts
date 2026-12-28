@@ -1,3 +1,4 @@
+import type { ClaimCheck } from "./claims";
 import { listClusters, listDocs, listMemories } from "./store";
 import type {
   AgentRunResult,
@@ -30,6 +31,8 @@ export interface ChatRecord extends AgentRunResult {
   readonly history?: readonly ChatTurn[];
   /** Other saved chats the user chose to include as extra context for this question. */
   readonly contextChatIds?: readonly string[];
+  /** Claim-level citation check results (AI-assisted, not a guarantee). */
+  readonly claimChecks?: readonly ClaimCheck[];
   readonly recommendations?: readonly string[];
   readonly recommendationUsage?: {
     readonly inputTokens: number;
@@ -295,13 +298,15 @@ export function buildLabFileData(input: {
     chats: [...input.chats],
     memories: [...input.memories],
     sources: [...input.sources],
-    // PDF bytes stay in IndexedDB; the Desktop snapshot keeps readable text only.
+    // PDF bytes stay in IndexedDB; the Desktop snapshot keeps readable text and
+    // source metadata (format/url) so restoring does not lose provenance.
     docs: input.docs.map((doc) => ({
       id: doc.id,
       name: doc.name,
       text: doc.text,
       addedAt: doc.addedAt,
       ...(doc.format !== undefined ? { format: doc.format } : {}),
+      ...(doc.url !== undefined ? { url: doc.url } : {}),
     })),
   };
 }
@@ -341,53 +346,64 @@ function normalizeChatRecord(value: unknown): ChatRecord | null {
   return record as ChatRecord;
 }
 
+function isNotFoundError(cause: unknown): boolean {
+  return (
+    (cause instanceof DOMException || cause instanceof Error) &&
+    (cause.name === "NotFoundError" || cause.name === "AbortError")
+  );
+}
+
+/** Parse and validate an `xolio-lab.json` snapshot without touching browser storage. */
+export function parseLabFileData(text: string): LabFileData {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("xolio-lab.json is not valid JSON. It was left untouched.");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("xolio-lab.json is not a Xolio Lab snapshot. It was left untouched.");
+  }
+  const record = parsed as Record<string, unknown>;
+  if (!Array.isArray(record["chats"]) && !Array.isArray(record["docs"])) {
+    throw new Error("xolio-lab.json is missing its chats/docs data. It was left untouched.");
+  }
+  const rawChats = Array.isArray(record["chats"]) ? record["chats"] : [];
+  const chats: ChatRecord[] = [];
+  for (const item of rawChats) {
+    const chat = normalizeChatRecord(item);
+    if (chat !== null) chats.push(chat);
+  }
+  return {
+    version: 1,
+    updatedAt: typeof record["updatedAt"] === "string" ? record["updatedAt"] : "",
+    lastChatId:
+      typeof record["lastChatId"] === "string" && record["lastChatId"] !== ""
+        ? record["lastChatId"]
+        : null,
+    clusters: Array.isArray(record["clusters"]) ? (record["clusters"] as Cluster[]) : [],
+    chats,
+    memories: Array.isArray(record["memories"]) ? (record["memories"] as MemoryItem[]) : [],
+    sources: Array.isArray(record["sources"]) ? (record["sources"] as IndexSummary[]) : [],
+    docs: Array.isArray(record["docs"]) ? (record["docs"] as ContextDoc[]) : [],
+  };
+}
+
 export async function readDesktopLabData(): Promise<LabFileData | null> {
   if (activeHandle === null || !activeConnected) return null;
+  let text: string;
   try {
     const handle = await activeHandle.getFileHandle(XOLIO_LAB_FILE, {
       create: false,
     });
     const file = await handle.getFile();
-    const text = await file.text();
-    if (text.trim() === "") return null;
-    const parsed = JSON.parse(text) as {
-      version?: unknown;
-      updatedAt?: unknown;
-      lastChatId?: unknown;
-      clusters?: unknown;
-      chats?: unknown;
-      memories?: unknown;
-      sources?: unknown;
-      docs?: unknown;
-    };
-    const rawChats = Array.isArray(parsed.chats) ? parsed.chats : [];
-    const chats: ChatRecord[] = [];
-    for (const item of rawChats) {
-      const chat = normalizeChatRecord(item);
-      if (chat !== null) chats.push(chat);
-    }
-    return {
-      version: 1,
-      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
-      lastChatId:
-        typeof parsed.lastChatId === "string" && parsed.lastChatId !== ""
-          ? parsed.lastChatId
-          : null,
-      clusters: Array.isArray(parsed.clusters)
-        ? (parsed.clusters as Cluster[])
-        : [],
-      chats,
-      memories: Array.isArray(parsed.memories)
-        ? (parsed.memories as MemoryItem[])
-        : [],
-      sources: Array.isArray(parsed.sources)
-        ? (parsed.sources as IndexSummary[])
-        : [],
-      docs: Array.isArray(parsed.docs) ? (parsed.docs as ContextDoc[]) : [],
-    };
-  } catch {
-    return null;
+    text = await file.text();
+  } catch (cause) {
+    if (isNotFoundError(cause)) return null;
+    throw new Error("Could not read xolio-lab.json from the Desktop folder.", { cause });
   }
+  if (text.trim() === "") return null;
+  return parseLabFileData(text);
 }
 
 export async function readDesktopChats(): Promise<readonly ChatRecord[]> {
@@ -395,47 +411,87 @@ export async function readDesktopChats(): Promise<readonly ChatRecord[]> {
   return data?.chats ?? [];
 }
 
-export async function writeDesktopLabData(
+let desktopWriteChain: Promise<unknown> = Promise.resolve();
+
+export function writeDesktopLabData(
   chats: readonly ChatRecord[],
   summaries: readonly IndexSummary[],
   lastChatId: string | null = null,
   clusters?: readonly Cluster[],
 ): Promise<boolean> {
-  if (activeHandle === null || !activeConnected) return false;
-  const [memories, docs, storedClusters] = await Promise.all([
-    listMemories(),
-    listDocs(),
-    clusters !== undefined ? Promise.resolve(clusters) : listClusters(),
-  ]);
-  const data = buildLabFileData({
-    chats,
-    memories,
-    sources: summaries,
-    docs,
-    clusters: storedClusters,
-    lastChatId,
-  });
-  const handle = await activeHandle.getFileHandle(XOLIO_LAB_FILE, {
-    create: true,
-  });
-  const writable = await handle.createWritable();
-  await writable.write(`${JSON.stringify(data, null, 2)}\n`);
-  await writable.close();
-  return true;
+  const write = async (): Promise<boolean> => {
+    if (activeHandle === null || !activeConnected) return false;
+    const [memories, docs, storedClusters] = await Promise.all([
+      listMemories(),
+      listDocs(),
+      clusters !== undefined ? Promise.resolve(clusters) : listClusters(),
+    ]);
+    const data = buildLabFileData({
+      chats,
+      memories,
+      sources: summaries,
+      docs,
+      clusters: storedClusters,
+      lastChatId,
+    });
+    const handle = await activeHandle.getFileHandle(XOLIO_LAB_FILE, {
+      create: true,
+    });
+    const writable = await handle.createWritable();
+    await writable.write(`${JSON.stringify(data, null, 2)}\n`);
+    await writable.close();
+    return true;
+  };
+  const pending = desktopWriteChain.then(write, write);
+  desktopWriteChain = pending.then(
+    () => undefined,
+    () => undefined,
+  );
+  return pending;
 }
 
+async function nextAvailableFileName(safeName: string): Promise<string> {
+  if (activeHandle === null) return safeName;
+  const dot = safeName.lastIndexOf(".");
+  const base = dot > 0 ? safeName.slice(0, dot) : safeName;
+  const extension = dot > 0 ? safeName.slice(dot) : "";
+  for (let attempt = 1; attempt <= 500; attempt += 1) {
+    const candidate = attempt === 1 ? safeName : `${base} (${attempt})${extension}`;
+    try {
+      await activeHandle.getFileHandle(candidate, { create: false });
+    } catch (cause) {
+      if ((cause as { readonly name?: string } | null)?.name === "NotFoundError") {
+        return candidate;
+      }
+      throw cause;
+    }
+  }
+  throw new Error("Could not find an unused file name in the Desktop folder.");
+}
+
+/** Write a text file to the connected folder without overwriting an existing file. */
 export async function writeDesktopFile(
   filename: string,
   text: string,
-): Promise<boolean> {
-  if (activeHandle === null || !activeConnected) return false;
+): Promise<string | null> {
+  const root = activeHandle;
+  if (root === null || !activeConnected) return null;
   const safeName = filename.replace(/[\\/]/g, "-").trim();
   if (safeName === "" || safeName === "." || safeName === "..") {
     throw new Error("Choose a valid Markdown file name.");
   }
-  const handle = await activeHandle.getFileHandle(safeName, { create: true });
-  const writable = await handle.createWritable();
-  await writable.write(text);
-  await writable.close();
-  return true;
+  const write = async (): Promise<string> => {
+    const available = await nextAvailableFileName(safeName);
+    const handle = await root.getFileHandle(available, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(text);
+    await writable.close();
+    return available;
+  };
+  const pending = desktopWriteChain.then(write, write);
+  desktopWriteChain = pending.then(
+    () => undefined,
+    () => undefined,
+  );
+  return pending;
 }

@@ -62,6 +62,7 @@ export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
   const {
     config,
     vaultStatus,
+    vaultAvailable,
     updateConfig,
     resetConfig,
     saveToVault,
@@ -345,22 +346,30 @@ export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
               {vaultStatus === 'none' && (
                 <>
                   <p className="ai-hint">
-                    The key is currently available only for this browser session.
+                    Your key stays in memory for this tab only. Save it in the encrypted vault to
+                    keep it across browser restarts.
                   </p>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    disabled={config.apiKey.trim() === ''}
-                    onClick={() => {
-                      setVaultMode('save');
-                      setVaultMessage(null);
-                    }}
-                  >
-                    Save key securely
-                  </button>
+                  {vaultAvailable ? (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      disabled={config.apiKey.trim() === ''}
+                      onClick={() => {
+                        setVaultMode('save');
+                        setVaultMessage(null);
+                      }}
+                    >
+                      Save key securely
+                    </button>
+                  ) : (
+                    <p className="ai-hint ai-warning">
+                      Permanent encrypted storage becomes available on HTTPS. It is unavailable on
+                      this development address, but the temporary tab key still works.
+                    </p>
+                  )}
                 </>
               )}
-              {vaultStatus === 'locked' && (
+              {vaultStatus === 'locked' && vaultAvailable && (
                 <>
                   <p className="ai-hint">An encrypted key is saved on this device and is locked.</p>
                   <div className="ai-settings-actions">
@@ -383,9 +392,19 @@ export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
                   </div>
                 </>
               )}
+              {vaultStatus === 'locked' && !vaultAvailable && (
+                <>
+                  <p className="ai-warning">
+                    This saved key can only be unlocked over HTTPS. Nothing has been deleted.
+                  </p>
+                  <button type="button" className="icon-button" onClick={forgetVault}>
+                    Forget saved key
+                  </button>
+                </>
+              )}
               {vaultStatus === 'unlocked' && (
                 <>
-                  <p className="ai-ok">Encrypted key saved and unlocked on this device.</p>
+                  <p className="ai-ok">Encrypted key unlocked for this browser session.</p>
                   <div className="ai-settings-actions">
                     <button type="button" className="icon-button" onClick={() => {
                       lockVault();
@@ -403,7 +422,7 @@ export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
                 </>
               )}
 
-              {vaultMode !== 'closed' && (
+              {vaultAvailable && vaultMode !== 'closed' && (
                 <div className="ai-vault-form">
                   <label className="ai-field">
                     <span>Vault password</span>
@@ -427,8 +446,8 @@ export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
                   )}
                   <p className="ai-hint">
                     {vaultMode === 'save'
-                      ? `Use at least ${String(MIN_VAULT_PASSPHRASE_LENGTH)} characters. It unlocks automatically on this device and cannot be recovered.`
-                      : 'Unlock the saved key on this device.'}
+                      ? `Use at least ${String(MIN_VAULT_PASSPHRASE_LENGTH)} characters. You will enter it once after reopening Xolio; it cannot be recovered.`
+                      : 'Unlock once for this browser session.'}
                   </p>
                   <div className="ai-settings-actions">
                     <button
@@ -489,8 +508,8 @@ export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
 
             <p className="ai-hint">
               Your selected passage and question are sent to the chosen provider or endpoint when
-              you ask. Keys stay in memory unless you save one in the password-encrypted local
-              vault. Only use an endpoint you trust. Changing it clears the saved key.
+              you ask. Your key stays in memory for this tab only unless you save it in the
+              encrypted vault. Only use an endpoint you trust.
             </p>
           </section>
         )}

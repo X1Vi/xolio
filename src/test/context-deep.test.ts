@@ -6,7 +6,7 @@ vi.mock("../context/llm", async (importOriginal) => {
 });
 
 import { runAgents } from "../context/agents";
-import { parseResearchQueries } from "../context/deep";
+import { draftResearchPlan, parseResearchQueries } from "../context/deep";
 import { callLlm, type LlmCallOptions } from "../context/llm";
 import type { AiConfig } from "../ai/types";
 import type { ContextEngine, RetrievedPassage, SourceRef } from "../context/types";
@@ -329,6 +329,41 @@ describe("deep research mode", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(retrieveCalls).toHaveLength(1);
     expect(mockedCallLlm).toHaveBeenCalledTimes(1);
+  });
+
+  it("drafts an editable plan and runs an approved plan without calling the planner again", async () => {
+    const plan = await draftResearchPlan({
+      question: QUESTION,
+      aiConfig,
+      engineKind: "native",
+    });
+    expect(plan.queries).toEqual([
+      "LangGraph persistence checkpointer",
+      "LangGraph interrupts resume",
+    ]);
+    expect(plan.step.action).toBe("plan");
+    expect(plan.step.text?.split("\n")[0]).toBe(QUESTION);
+
+    mockedCallLlm.mockClear();
+    const retrieveCalls: { query: string; limit?: number; maxChars?: number }[] = [];
+    const result = await runAgents({
+      question: QUESTION,
+      mode: "deep",
+      engine: deepEngine({ queries: [], retrieveCalls }),
+      aiConfig,
+      sessionId: "deep-approved-plan",
+      researchPlan: { queries: ["LangGraph streaming updates"], step: plan.step },
+    });
+
+    expect(callsByKind().plan).toHaveLength(0);
+    expect(callsByKind().expand).toHaveLength(1);
+    expect(retrieveCalls.map((call) => call.query)).toEqual([
+      QUESTION,
+      "LangGraph streaming updates",
+    ]);
+    expect(result.steps[0]?.action).toBe("plan");
+    expect(result.steps[0]?.inputTokens).toBe(10);
+    expect(result.answer).toContain("Final answer");
   });
 
   it("parses planned queries from JSON or line lists, dedupes, and caps them", () => {

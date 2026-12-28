@@ -49,7 +49,7 @@ Open **Ask AI → Settings**, then:
 1. Select a provider.
 2. Choose a suggested model, or enter a custom model name.
 3. For a custom endpoint, enter its base URL first, then its API key if needed.
-4. Optionally select **Save key securely** and create a local vault password. The key is encrypted and then unlocked automatically on this device, so it stays available after reopening Xolio.
+4. Optionally select **Save key securely** and create a local vault password. The key is encrypted locally; after reopening Xolio, unlock the vault once for that browser session.
 5. Use **Test connection**, then select a passage and ask a question.
 
 Use **Translate** in the reader header to open a full-page English translation of the page you are reading. Hover, tap, or focus a word in the original passage to see its meaning. Translate uses the same provider, model, key, and endpoint as Ask AI, and it sends the current page text to that provider.
@@ -62,7 +62,7 @@ Choose **OpenCode**, paste an OpenCode API key (`oc_sk_…`) from the [OpenCode 
 
 OpenCode's inference API does not send CORS headers for browser requests, so Xolio forwards OpenCode calls through its own same-origin `/api/ai/opencode/*` route (the Cloudflare Worker in production and Vite dev middleware locally). The key is sent in the `Authorization` header on each request and is never stored, logged, or echoed by the route. The preset works in the reader's Ask AI, Translate, and Xolio Lab. Leave **Base URL** blank to use the built-in route, or enter your own HTTPS gateway that forwards to `https://opencode.ai/inference/openai/v1`.
 
-Remote endpoints must use HTTPS. HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1`. URLs containing credentials, query parameters, or fragments are rejected. Enter authentication in the API key field. Changing a provider or endpoint clears its key to prevent forwarding credentials to a different service.
+Remote endpoints must use HTTPS. HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1`. URLs containing credentials, query parameters, or fragments are rejected. Enter authentication in the API key field. Switching providers resets the provider-specific model and base URL fields while keeping the key you entered for the current session; a saved vault remains bound to its original provider and endpoint.
 
 **AI requests can incur provider charges**, including Test connection. There is no shared or bundled API key. Ask AI responses are limited to 2,048 output tokens, and translation requests to 8,192 output tokens. DeepSeek uses 32,768 for both because its V4 models enable reasoning by default and count reasoning tokens against the output budget. Requests have a two-minute timeout; connection tests have a 30-second timeout. The Stop button and closing the AI panel or translator cancel the browser request. Provider-side processing or billing may still continue after cancellation.
 
@@ -79,15 +79,30 @@ Some remote providers or gateways block direct browser calls. The DeepSeek prese
 - Books, library metadata, bookmarks, and highlights are stored in the browser or accessed through user-approved file handles. Xolio has no sync or upload backend and includes no analytics integration.
 - AI sends the selection, instructions, and question directly to your configured provider (OpenCode requests pass through this app's same-origin proxy and are forwarded to OpenCode). Translate sends the current page text instead of a selection. Responses remain in memory and are not saved as conversation history.
 - Keys stay in memory by default. Closing or reloading the app discards keys that were not saved securely.
-- **Save key securely** encrypts the key locally with AES-256-GCM. Its encryption key is derived from the vault password with PBKDF2-HMAC-SHA-256, a unique random salt, and 600,000 iterations. The password is stored alongside the vault to unlock it automatically on this device, so the saved key persists across reloads and stays unlocked until you choose **Lock now** or **Forget saved key**.
+- **Save key securely** encrypts the key locally with AES-256-GCM. Its encryption key is derived from the vault password with PBKDF2-HMAC-SHA-256, a unique random salt, and 600,000 iterations. The password is never stored: after reopening Xolio, unlock the vault once for that browser session. Encrypted storage requires HTTPS or localhost.
 - Local encryption protects a locked key copied from browser storage, but it cannot protect an unlocked key from malicious browser extensions or JavaScript running on the same origin. Use a dedicated origin and do not save keys on shared devices.
 - **Clear AI settings** removes the encrypted vault and saved AI preferences. Forgetting the vault password requires resetting the vault and entering the provider key again. To erase all local data, clear the site's storage in your browser; this also removes your library and annotations.
+- **Lab key overrides and Meko keys are tab-session only** (`sessionStorage`); legacy plaintext Lab/Meko keys are migrated out of `localStorage` on load. Lab chats and derived artifacts live in a separate IndexedDB database and, if you connect a Desktop folder, in a plain `xolio-lab.json` snapshot that never contains API keys.
 - Markdown images, including those in AI responses, are replaced with their alternative text to prevent automatic image requests. Raw HTML is skipped. EPUB scripts are disabled, and production CSP restricts external embedded resources.
 - Opening a normal link can leave the app and contact that destination. Your hosting provider also receives ordinary requests for the app's static assets.
 
 Internal storage names retain the `reader-*` prefix, so the rename does not reset an existing library on the same origin. Moving to a different domain or port creates a separate storage origin; there is currently no migration or export UI.
 
 See [SECURITY.md](SECURITY.md) for credential handling and vulnerability reporting.
+
+## Xolio 2.0 Lab (`/lab`)
+
+The Lab indexes books and context documents locally and gives cited answers with an inspectable evidence trail. Open `/lab` from the reader header, or use the link back to the library.
+
+- **Sources:** index library PDFs/EPUBs/Markdown, upload context documents, fetch web links (private/loopback hosts are blocked), and organize indexed files into concept clusters with optional lenses.
+- **Ask options:** clusters, answer mode, context engine, and previous-chat context live in the **Options** dialog so the Ask workspace stays uncluttered.
+- **Ask modes:** Answer, plan-first **Deep research** (edit the planner's queries and review a rough cost estimate before running), 3-agent review, Evidence brief, and Review/quiz.
+- **Verifiable answers:** clickable `[n]` citation chips open the cited passage and can jump to the source reader with the quote in view; deterministic quote checks flag quoted spans not found in retrieved sources. Deep research and team answers automatically run an AI-assisted claim-level citation check (also available on demand); it is not proof.
+- **Audit and exports:** **Context & audit** keeps retrieved passages, research queries, token/cost/latency traces, quote checks, and claim checks. Exporting a chat to Markdown does not add the generated answer to your sources.
+- **Durable workspace:** Sources, Ask, Evaluate, and Settings stay mounted when switching tabs, unsent questions are kept as a tab draft, and closing the page warns while work is in progress. Errors keep the question available for **Retry**.
+- **Evaluate:** the Theme 08 20-question benchmark is available from the **Evaluate** tab with pre-run projections and result/trace exports.
+- **Desktop snapshot:** Chromium browsers can connect a folder to save `xolio-lab.json` (chats, readable source text, clusters, summaries, traces). Existing PDF bytes and source URLs are preserved on restore, and an unreadable snapshot is left untouched while saving is paused with a repair warning. Generated artifacts are never silently overwritten when exporting.
+- **Keys:** Lab key overrides and Meko keys stay in tab-scoped `sessionStorage` unless you use the Reader's encrypted vault (see [Privacy and storage](#privacy-and-storage)). Scanned image-only PDFs are rejected rather than indexed as empty text.
 
 ## Production build and Cloudflare deployment
 
@@ -168,7 +183,7 @@ Keep changes focused and add regression tests for behavior changes. Do not inclu
 
 ## Known limitations
 
-- There is no cloud sync, account system, annotation export, or persisted AI conversation history.
+- There is no cloud sync or account system. Reader AI answers and translations stay in memory; Lab chats are saved locally (and optionally to your chosen Desktop snapshot).
 - Browser storage is not a backup. Private browsing and storage restrictions can prevent persistence.
 - There is no service worker or guaranteed offline startup; reading uses local file contents once the app and required assets are loaded.
 - Large EPUB searches can take time, and very large documents can exhaust browser memory.

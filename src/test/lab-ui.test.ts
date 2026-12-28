@@ -1,23 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ChatRecord } from "../context/desktopStore";
-import type { AiConfig } from "../ai/types";
-import { resolveLabAiConfig } from "../lab/aiConfig";
-import {
-  loadLabAiMemory,
-  rememberLabAiKey,
-  saveLabAiMemory,
-} from "../lab/labAiMemory";
+import { loadLabAiMemory, rememberLabAiKey, saveLabAiMemory } from "../lab/labAiMemory";
 import { loadLabUiState, saveLabUiState } from "../lab/labUiState";
 import { chatToMarkdown, markdownFilename } from "../lab/markdownExport";
 import { parseFollowUpQuestions } from "../lab/recommendations";
-
-const readerConfig: AiConfig = {
-  providerId: "deepseek",
-  model: "deepseek-flash",
-  apiKey: "reader-runtime-key",
-  baseUrl: "",
-  remember: false,
-};
 
 const chat: ChatRecord = {
   id: "chat-1",
@@ -44,30 +30,21 @@ const chat: ChatRecord = {
 };
 
 describe("Lab UI helpers", () => {
-  it("uses the Reader API key by default and switches to an explicitly enabled Lab override", () => {
-    expect(
-      resolveLabAiConfig(readerConfig, false, "lab-runtime-key").apiKey,
-    ).toBe("reader-runtime-key");
-    expect(
-      resolveLabAiConfig(readerConfig, true, "lab-runtime-key").apiKey,
-    ).toBe("lab-runtime-key");
-  });
-
   it("parses and de-duplicates AI follow-up questions", () => {
     expect(
       parseFollowUpQuestions(
         '```json\n{"questions":["What changes?","What changes?","Why does this matter?"]}\n```',
       ),
     ).toEqual(["What changes?", "Why does this matter?"]);
-    expect(
-      parseFollowUpQuestions(
-        "- What is the next step?\n2. How does it compare?",
-      ),
-    ).toEqual(["What is the next step?", "How does it compare?"]);
+    expect(parseFollowUpQuestions("- What is the next step?\n2. How does it compare?")).toEqual([
+      "What is the next step?",
+      "How does it compare?",
+    ]);
   });
 
-  it("remembers provider/model preferences and keys per provider", () => {
+  it("keeps provider/model preferences in localStorage and keys only in tab session", () => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     saveLabAiMemory({
       providerId: "deepseek",
       model: "deepseek-flash",
@@ -79,9 +56,35 @@ describe("Lab UI helpers", () => {
     expect(memory.model).toBe("deepseek-flash");
     expect(memory.keysByProvider.deepseek).toBe("deepseek-memory-key");
     expect(memory.keysByProvider.openai).toBeUndefined();
+    expect(window.localStorage.getItem("xolio-lab-ai-memory")).not.toContain("deepseek-memory-key");
+    expect(window.sessionStorage.getItem("xolio-lab-ai-keys")).toContain("deepseek-memory-key");
     rememberLabAiKey("deepseek", "");
     expect(loadLabAiMemory().keysByProvider.deepseek).toBeUndefined();
     window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it("migrates legacy plaintext Lab keys into tab session storage and clears them from localStorage", () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.localStorage.setItem(
+      "xolio-lab-ai-memory",
+      JSON.stringify({
+        providerId: "openai",
+        model: "gpt-4o-mini",
+        baseUrl: "",
+        keysByProvider: { openai: "legacy-key" },
+        preferencesByProvider: {},
+      }),
+    );
+    window.localStorage.setItem("xolio-lab-ai-key", "legacy-key");
+    const memory = loadLabAiMemory();
+    expect(memory.keysByProvider.openai).toBe("legacy-key");
+    expect(window.localStorage.getItem("xolio-lab-ai-memory")).not.toContain("legacy-key");
+    expect(window.localStorage.getItem("xolio-lab-ai-key")).toBeNull();
+    expect(window.sessionStorage.getItem("xolio-lab-ai-keys")).toContain("legacy-key");
+    window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it("persists last chat, last tab, and Lab UI options", () => {
@@ -128,10 +131,12 @@ describe("Lab UI helpers", () => {
     window.localStorage.clear();
   });
 
-  it("persists the deep research mode", () => {
+  it("persists the deep research mode and Evaluate tab", () => {
     window.localStorage.clear();
-    saveLabUiState({ mode: "deep" });
-    expect(loadLabUiState().mode).toBe("deep");
+    saveLabUiState({ mode: "deep", lastTab: "eval" });
+    const loaded = loadLabUiState();
+    expect(loaded.mode).toBe("deep");
+    expect(loaded.lastTab).toBe("eval");
     window.localStorage.clear();
   });
 
@@ -144,5 +149,31 @@ describe("Lab UI helpers", () => {
     expect(markdown).toContain("## Recommended follow-up questions");
     expect(markdown).toContain("- What happens next?");
     expect(markdownFilename(chat)).toBe("xolio-how-do-the-systems-work.md");
+
+    const withChecks = chatToMarkdown({
+      ...chat,
+      initialAnswer: "Original draft answer.",
+      claimChecks: [
+        {
+          id: "c1",
+          claim: "They work together [1].",
+          citations: [1],
+          verdict: "supported",
+          note: "Matches the passage.",
+        },
+        {
+          id: "c2",
+          claim: "An extra uncited sentence that needs support.",
+          citations: [],
+          verdict: "no_citation",
+        },
+      ],
+    });
+    expect(withChecks).toContain("## Original answer before Examiner revision");
+    expect(withChecks).toContain("Original draft answer.");
+    expect(withChecks).toContain("## Claim check");
+    expect(withChecks).toContain("AI-assisted citation check");
+    expect(withChecks).toContain("- **supported** [1] They work together [1].");
+    expect(withChecks).toContain("- **no citation** An extra uncited sentence");
   });
 });

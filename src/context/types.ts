@@ -256,9 +256,17 @@ export interface AgentReview {
   readonly revised: boolean;
 }
 
+/** An approved Deep Research query plan. Extra queries exclude the original request. */
+export interface ResearchPlan {
+  readonly queries: readonly string[];
+  readonly step?: TraceStep;
+}
+
 export interface AgentRunResult {
   readonly question: string;
   readonly answer: string;
+  /** Set when an Examiner-triggered revision replaced the initial answer. */
+  readonly initialAnswer?: string;
   readonly exam?: string;
   /** Structured Examiner verdict when the answer was reviewed. */
   readonly review?: AgentReview;

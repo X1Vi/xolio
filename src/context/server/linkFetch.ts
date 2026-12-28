@@ -40,6 +40,7 @@ function isBlockedHost(hostname: string): boolean {
     return (
       host === "::1" ||
       host === "::" ||
+      host.startsWith("::ffff:") ||
       host.startsWith("fc") ||
       host.startsWith("fd") ||
       host.startsWith("fe8") ||
@@ -113,6 +114,10 @@ function filenameFromUrl(url: URL): string | null {
  */
 export async function handleLinkFetch(request: Request): Promise<Response> {
   if (request.method !== "GET") return jsonError(405, "Method not allowed.");
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
+  if (fetchSite !== null && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return jsonError(403, "Cross-site requests are not allowed for the link fetcher.");
+  }
   const requestUrl = new URL(request.url);
   const target = normalizeTarget(requestUrl.searchParams.get("url") ?? "");
   if (target === null) return jsonError(400, "Enter a valid http(s) link.");
@@ -150,6 +155,9 @@ export async function handleLinkFetch(request: Request): Promise<Response> {
       }
       if (next.protocol !== "http:" && next.protocol !== "https:") {
         return jsonError(400, "That link redirected to an unsupported address.");
+      }
+      if (next.username !== "" || next.password !== "") {
+        return jsonError(400, "That link redirected to an address with credentials.");
       }
       current = next;
       continue;

@@ -5,12 +5,16 @@ import { auditQuotes, totalsFromSteps } from "./trace";
 import type {
   AgentName,
   AgentRunResult,
+  ChatTurn,
   ContextEngine,
+  EngineKind,
+  ResearchPlan,
   RetrievedPassage,
   SourceRef,
   TraceStep,
 } from "./types";
 import { newId, throwIfAborted, truncate } from "./util";
+import type { AiConfig } from "../ai/types";
 
 /** Total retrieval queries: the original request plus up to 3 planned queries. */
 const DEEP_MAX_QUERIES = 4;
@@ -64,6 +68,61 @@ function normalizeQuery(query: string): string {
     .toLowerCase()
     .replace(/\s+/g, " ")
     .replace(/[?!.]+$/g, "");
+}
+
+/** Draft an editable Deep Research plan with one short planner call. */
+export async function draftResearchPlan(options: {
+  readonly question: string;
+  readonly history?: readonly ChatTurn[];
+  readonly aiConfig: AiConfig;
+  readonly engineKind: EngineKind;
+  readonly signal?: AbortSignal;
+}): Promise<ResearchPlan & { readonly step: TraceStep }> {
+  throwIfAborted(options.signal);
+  const historyText = formatHistory(options.history);
+  const question = options.question.trim();
+  const planPrompt = [
+    ...(historyText !== "" ? [`CONVERSATION HISTORY:\n${historyText}`] : []),
+    `USER REQUEST:\n${question}`,
+  ].join("\n\n");
+  const result = await callLlm({
+    config: options.aiConfig,
+    system: DEEP_PLAN_SYSTEM,
+    prompt: planPrompt,
+    maxOutputTokens: DEEP_PLAN_MAX_TOKENS,
+    temperature: 0,
+    ...(options.signal !== undefined ? { abortSignal: options.signal } : {}),
+  });
+  throwIfAborted(options.signal);
+  const originalKey = normalizeQuery(question);
+  const queries: string[] = [];
+  const seen = new Set<string>([originalKey]);
+  for (const query of parseResearchQueries(result.text, DEEP_MAX_QUERIES - 1)) {
+    const key = normalizeQuery(query);
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    queries.push(query);
+    if (queries.length >= DEEP_MAX_QUERIES - 1) break;
+  }
+  const step: TraceStep = {
+    id: newId("step"),
+    agent: "system",
+    action: "plan",
+    engine: options.engineKind,
+    model: result.model,
+    inputTokens: result.inputTokens,
+    outputTokens: result.outputTokens,
+    cacheReadTokens: result.cacheReadTokens,
+    costUsd: result.costUsd,
+    latencyMs: result.latencyMs,
+    refs: [],
+    memoryIds: [],
+    remoteCalls: 0,
+    detail: `${queries.length + 1} queries · ${result.provider} · ${result.model}`,
+    text: [question, ...queries].join("\n"),
+    usedInAnswer: false,
+  };
+  return { queries, step };
 }
 
 /** Parse planned queries from JSON, falling back to one query per line. */
@@ -188,36 +247,70 @@ export async function runDeepResearch(options: AgentRunOptions): Promise<AgentRu
     return { text: result.text, step };
   };
 
-  // ── 1. Plan research queries ──────────────────────────────────────────────
-  const planPrompt = [
-    ...(historyText !== "" ? [`CONVERSATION HISTORY:\n${historyText}`] : []),
-    `USER REQUEST:\n${question}`,
-  ].join("\n\n");
-  const planResult = await call(
-    "system",
-    "plan",
-    planPrompt,
-    DEEP_PLAN_SYSTEM,
-    DEEP_PLAN_MAX_TOKENS,
-    {},
-  );
+  // ── 1. Plan research queries (or use an approved plan) ────────────────────
   const queries: string[] = [question];
   const seenQueries = new Set<string>([normalizeQuery(question)]);
-  for (const query of parseResearchQueries(planResult.text, DEEP_MAX_QUERIES - 1)) {
-    const key = normalizeQuery(query);
-    if (key === "" || seenQueries.has(key)) continue;
-    seenQueries.add(key);
-    queries.push(query);
-    if (queries.length >= DEEP_MAX_QUERIES) break;
+  if (options.researchPlan !== undefined) {
+    for (const query of options.researchPlan.queries) {
+      const cleaned = query.trim().replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "");
+      const key = normalizeQuery(cleaned);
+      if (key === "" || seenQueries.has(key)) continue;
+      seenQueries.add(key);
+      queries.push(cleaned);
+      if (queries.length >= DEEP_MAX_QUERIES) break;
+    }
+    const approvedStep: TraceStep =
+      options.researchPlan.step !== undefined
+        ? {
+            ...options.researchPlan.step,
+            detail: `${queries.length} queries · ${options.researchPlan.step.detail}`,
+            text: queries.join("\n"),
+          }
+        : {
+            id: newId("step"),
+            agent: "system",
+            action: "plan",
+            engine: engine.kind,
+            inputTokens: 0,
+            outputTokens: 0,
+            latencyMs: 0,
+            refs: [],
+            memoryIds: [],
+            remoteCalls: 0,
+            detail: `${queries.length} queries · approved plan`,
+            text: queries.join("\n"),
+            usedInAnswer: false,
+          };
+    emit(approvedStep, `Planner: ${queries.length} research queries`);
+  } else {
+    const planPrompt = [
+      ...(historyText !== "" ? [`CONVERSATION HISTORY:\n${historyText}`] : []),
+      `USER REQUEST:\n${question}`,
+    ].join("\n\n");
+    const planResult = await call(
+      "system",
+      "plan",
+      planPrompt,
+      DEEP_PLAN_SYSTEM,
+      DEEP_PLAN_MAX_TOKENS,
+      {},
+    );
+    for (const query of parseResearchQueries(planResult.text, DEEP_MAX_QUERIES - 1)) {
+      const key = normalizeQuery(query);
+      if (key === "" || seenQueries.has(key)) continue;
+      seenQueries.add(key);
+      queries.push(query);
+      if (queries.length >= DEEP_MAX_QUERIES) break;
+    }
+    emit(
+      {
+        ...planResult.step,
+        detail: `${queries.length} queries · ${planResult.step.detail}`,
+        text: queries.join("\n"),
+      },
+      `Planner: ${queries.length} research queries`,
+    );
   }
-  emit(
-    {
-      ...planResult.step,
-      detail: `${queries.length} queries · ${planResult.step.detail}`,
-      text: queries.join("\n"),
-    },
-    `Planner: ${queries.length} research queries`,
-  );
 
   // ── 2. Search each query and merge passages with stable numbering ─────────
   const merged: RetrievedPassage[] = [];

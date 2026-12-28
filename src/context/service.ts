@@ -15,6 +15,7 @@ import { MekoEngine } from "./meko/engine";
 import { NativeEngine } from "./native/engine";
 import {
   deleteDoc,
+  listDocs,
   listIndexSummaries,
   listMemories,
   listClusters,
@@ -356,11 +357,25 @@ export async function restoreContextSnapshot(snapshot: {
   readonly clusters?: readonly Cluster[];
 }): Promise<void> {
   const docs = snapshot.docs ?? [];
+  const existingDocs = new Map((await listDocs()).map((doc) => [doc.id, doc]));
   for (const doc of docs) {
-    await putDoc(doc);
+    const local = existingDocs.get(doc.id);
+    // The Desktop snapshot intentionally omits binary PDF bytes. Never let a
+    // weaker snapshot overwrite richer local data or its original URL.
+    const merged: ContextDoc = {
+      ...local,
+      ...doc,
+      ...(local?.data !== undefined ? { data: local.data } : {}),
+      ...(doc.url !== undefined
+        ? { url: doc.url }
+        : local?.url !== undefined
+          ? { url: local.url }
+          : {}),
+    };
+    await putDoc(merged);
     const existing = await getIndex(doc.id);
     if (existing === undefined) {
-      const index = await buildDocIndex(doc);
+      const index = await buildDocIndex(merged);
       rememberIndex(index);
     }
   }

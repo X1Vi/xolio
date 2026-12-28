@@ -5,7 +5,7 @@ vi.mock("pdfjs-dist", () => ({
   getDocument: vi.fn(),
 }));
 
-import { buildLabFileData } from "../context/desktopStore";
+import { buildLabFileData, parseLabFileData } from "../context/desktopStore";
 import { createDatapack } from "../context/meko/client";
 
 afterEach(() => {
@@ -62,6 +62,45 @@ describe("Desktop context file", () => {
     expect(data.chats[0]?.id).toBe("chat_1");
     expect(data.docs[0]?.text).toBe("# Notes");
     expect(data.clusters?.[0]?.sourceIds).toEqual(["doc_1"]);
+  });
+
+  it("round-trips clusters and document provenance through parseLabFileData", () => {
+    const data = buildLabFileData({
+      chats: [],
+      memories: [],
+      sources: [],
+      docs: [
+        {
+          id: "doc_web",
+          name: "article",
+          text: "Article text",
+          addedAt: 2,
+          url: "https://example.com/article",
+        },
+      ],
+      clusters: [
+        {
+          id: "cluster_1",
+          name: "Strategy",
+          description: "",
+          sourceIds: ["doc_web"],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      lastChatId: null,
+    });
+    const parsed = parseLabFileData(JSON.stringify(data));
+    expect(parsed.clusters?.[0]?.name).toBe("Strategy");
+    expect(parsed.clusters?.[0]?.sourceIds).toEqual(["doc_web"]);
+    expect(parsed.docs[0]?.url).toBe("https://example.com/article");
+  });
+
+  it("rejects a damaged snapshot instead of silently treating it as empty", () => {
+    expect(() => parseLabFileData("{not json")).toThrow(/not valid JSON/);
+    expect(() => parseLabFileData(JSON.stringify({ version: 1, updatedAt: "" }))).toThrow(
+      /missing its chats\/docs/,
+    );
   });
 
   it("normalizes Meko's datapack_id response and passes the account id as user_id", async () => {

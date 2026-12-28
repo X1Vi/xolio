@@ -3,48 +3,46 @@ import { defaultConfig, loadStoredConfig, saveStoredConfig, validateConfig } fro
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 describe('config storage', () => {
-  it('does not persist credentials by default', () => {
+  it('persists non-secret preferences without writing the API key to localStorage', () => {
     expect(defaultConfig().remember).toBe(false);
-    saveStoredConfig({ ...defaultConfig(), apiKey: 'test-credential' });
-    expect(window.localStorage.getItem('reader-ai-config')).toBeNull();
-  });
-
-  it('does not restore a key without explicit persistence consent', () => {
-    window.localStorage.setItem('reader-ai-config', JSON.stringify({
-      providerId: 'openai', apiKey: 'test-credential',
-    }));
-    expect(loadStoredConfig()?.apiKey).toBe('');
-    expect(loadStoredConfig()?.remember).toBe(false);
-  });
-  it('persists only non-secret preferences for an encrypted vault', () => {
     const config = {
-      providerId: 'openai' as const,
-      model: 'gpt-4o-mini',
-      apiKey: 'sk-test',
-      baseUrl: '',
-      remember: true,
+      ...defaultConfig(),
+      providerId: 'deepseek' as const,
+      model: 'deepseek-flash',
+      apiKey: 'test-credential',
     };
     saveStoredConfig(config);
-    expect(window.localStorage.getItem('reader-ai-config')).not.toContain('sk-test');
+    const raw = window.localStorage.getItem('reader-ai-config');
+    expect(raw).not.toBeNull();
+    expect(raw).not.toContain('test-credential');
     expect(loadStoredConfig()).toEqual({ ...config, apiKey: '' });
   });
 
-  it('removes a legacy plaintext key from storage while keeping it for this session', () => {
+  it('strips legacy plaintext and session keys during load', () => {
     window.localStorage.setItem('reader-ai-config', JSON.stringify({
-      providerId: 'openai', model: '', apiKey: 'legacy-secret', baseUrl: '', remember: true,
+      providerId: 'openai',
+      model: 'gpt-4o-mini',
+      apiKey: 'legacy-secret',
+      baseUrl: '',
+      remember: true,
     }));
-    expect(loadStoredConfig()).toEqual({
-      providerId: 'openai', model: '', apiKey: 'legacy-secret', baseUrl: '', remember: false,
-    });
-    expect(window.localStorage.getItem('reader-ai-config')).toBeNull();
+    window.sessionStorage.setItem('reader-ai-session-key', 'legacy-session-secret');
+    const loaded = loadStoredConfig();
+    expect(loaded?.providerId).toBe('openai');
+    expect(loaded?.model).toBe('gpt-4o-mini');
+    expect(loaded?.apiKey).toBe('');
+    expect(window.localStorage.getItem('reader-ai-config')).not.toContain('legacy-secret');
+    expect(window.sessionStorage.getItem('reader-ai-session-key')).toBeNull();
   });
 
-  it('removes stored data when remember is off', () => {
-    saveStoredConfig({ ...defaultConfig(), apiKey: 'sk-test', remember: false });
-    expect(loadStoredConfig()).toBeNull();
+  it('persists preferences even when remember is off', () => {
+    const config = { ...defaultConfig(), model: 'gpt-4o-mini', apiKey: 'sk-test', remember: false };
+    saveStoredConfig(config);
+    expect(loadStoredConfig()).toEqual({ ...config, apiKey: '' });
   });
 
   it('ignores corrupt data', () => {

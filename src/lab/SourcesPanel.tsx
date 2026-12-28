@@ -126,6 +126,21 @@ export function SourcesPanel(props: LabPanelProps) {
     [],
   );
 
+  const workInFlight =
+    Object.keys(indexing).length > 0 || Object.keys(preparing).length > 0 || docBusy;
+  useEffect(() => {
+    if (!workInFlight) return;
+    const warn = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- Required for legacy browsers.
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [workInFlight]);
+
   const summaryById = new Map(summaries.map((summary) => [summary.sourceId, summary]));
   const isActive = (sourceId: string): boolean =>
     activeIds === null || activeIds.includes(sourceId);
@@ -289,16 +304,18 @@ export function SourcesPanel(props: LabPanelProps) {
     try {
       const { index } = await addContextDoc(name, newMarkdownText);
       ensureActive(index.sourceId);
-      let savedToDesktop = false;
-      if (desktop.connected) savedToDesktop = await writeDesktopFile(name, newMarkdownText);
-      if (!savedToDesktop) downloadText(name, newMarkdownText, "text/markdown;charset=utf-8");
+      let savedName: string | null = null;
+      if (desktop.connected) savedName = await writeDesktopFile(name, newMarkdownText);
+      if (savedName === null) downloadText(name, newMarkdownText, "text/markdown;charset=utf-8");
       await refreshSources();
       setDocs(await listDocs());
       setNewMarkdownName("");
       setNewMarkdownText("");
       setCreateMarkdownOpen(false);
       notify(
-        `Created and indexed “${name}”${savedToDesktop ? " in your Desktop folder" : " and downloaded it"}.`,
+        savedName !== null
+          ? `Created and indexed “${name}” as “${savedName}” in your Desktop folder.`
+          : `Created and indexed “${name}” and downloaded it.`,
         "success",
       );
     } catch (cause) {

@@ -31,23 +31,23 @@ beforeEach(() => {
 });
 
 describe('AiPanel', () => {
-  it('clears credentials and persistence when switching provider', () => {
+  it('keeps the entered key when switching provider but resets provider fields', () => {
     render(<AiPanel selection={selection} onClose={() => undefined} />);
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'custom' } });
     fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://example.com/v1' } });
     fireEvent.change(screen.getByLabelText(/API key/), { target: { value: 'test-credential' } });
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'deepseek' } });
-    expect(screen.getByLabelText('API key')).toHaveValue('');
+    expect(screen.getByLabelText('API key')).toHaveValue('test-credential');
     expect(screen.getByLabelText('Base URL')).toHaveValue('');
-    expect(window.localStorage.getItem('reader-ai-config')).toBeNull();
+    expect(window.localStorage.getItem('reader-ai-config')).not.toContain('test-credential');
   });
 
-  it('clears the key when a custom endpoint changes', () => {
+  it('keeps the entered key when a custom endpoint changes', () => {
     render(<AiPanel selection={selection} onClose={() => undefined} />);
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'custom' } });
     fireEvent.change(screen.getByLabelText(/API key/), { target: { value: 'test-credential' } });
     fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://example.com/v1' } });
-    expect(screen.getByLabelText(/API key/)).toHaveValue('');
+    expect(screen.getByLabelText(/API key/)).toHaveValue('test-credential');
   });
 
   it('encrypts a saved key and clears the vault on request', async () => {
@@ -70,7 +70,7 @@ describe('AiPanel', () => {
     expect(window.localStorage.getItem('reader-ai-vault')).not.toContain('test-credential');
     fireEvent.click(screen.getByRole('button', { name: 'Clear AI settings' }));
     expect(screen.getByLabelText('API key')).toHaveValue('');
-    expect(window.localStorage.getItem('reader-ai-config')).toBeNull();
+    expect(window.localStorage.getItem('reader-ai-config')).not.toContain('test-credential');
     expect(window.localStorage.getItem('reader-ai-vault')).toBeNull();
   });
 
@@ -90,14 +90,16 @@ describe('AiPanel', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByText(/saved and unlocked on this device/i)).toBeInTheDocument();
+        expect(
+          screen.getByText(/encrypted key unlocked for this browser session/i),
+        ).toBeInTheDocument();
       },
       { timeout: 10000 },
     );
     expect(screen.getByLabelText('API key')).toHaveValue('saved-secret');
   });
 
-  it('auto-unlocks a saved key on a later session', async () => {
+  it('never auto-unlocks from a legacy stored passphrase', async () => {
     const password = 'a long local vault password';
     const envelope = await encryptVault({ ...defaultConfig(), apiKey: 'saved-secret' }, password);
     window.localStorage.setItem('reader-ai-vault', envelope);
@@ -108,13 +110,9 @@ describe('AiPanel', () => {
 
     render(<AiPanel selection={selection} onClose={() => undefined} />);
 
-    await waitFor(
-      () => {
-        expect(screen.getByText(/saved and unlocked on this device/i)).toBeInTheDocument();
-      },
-      { timeout: 10000 },
-    );
-    expect(screen.getByLabelText('API key')).toHaveValue('saved-secret');
+    expect(screen.getByText(/encrypted key is saved.*locked/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('API key')).toHaveValue('');
+    expect(window.localStorage.getItem('reader-ai-vault-auto')).toBeNull();
   });
   it('closes the provider settings with Done', () => {
     render(<AiPanel selection={selection} onClose={() => undefined} />);
@@ -157,14 +155,8 @@ describe('AiPanel', () => {
 
   it('routes a preset action through the working custom-question path', () => {
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
-    window.localStorage.setItem('reader-ai-config', JSON.stringify({
-      providerId: 'openai',
-      model: '',
-      apiKey: 'test-credential',
-      baseUrl: '',
-      remember: true,
-    }));
     render(<AiPanel selection={selection} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/API key/), { target: { value: 'test-credential' } });
     fireEvent.change(screen.getByLabelText('Custom question (optional)'), {
       target: { value: 'Why?' },
     });
@@ -179,13 +171,6 @@ describe('AiPanel', () => {
   });
 
   it('lets a preset action replace a request whose stream is still open', () => {
-    window.localStorage.setItem('reader-ai-config', JSON.stringify({
-      providerId: 'deepseek',
-      model: '',
-      apiKey: 'test-credential',
-      baseUrl: '',
-      remember: true,
-    }));
     vi.mocked(useAiQuery).mockReturnValue({
       answer: 'Previous answer',
       status: 'streaming',
@@ -195,6 +180,7 @@ describe('AiPanel', () => {
       clear: vi.fn(),
     });
     render(<AiPanel selection={selection} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/API key/), { target: { value: 'test-credential' } });
     const simplify = screen.getByRole('button', { name: 'Simplify' });
     expect(simplify).toBeEnabled();
     fireEvent.click(simplify);
@@ -206,13 +192,6 @@ describe('AiPanel', () => {
   });
 
   it('includes nearby EPUB context only when simplifying', () => {
-    window.localStorage.setItem('reader-ai-config', JSON.stringify({
-      providerId: 'openai',
-      model: '',
-      apiKey: 'test-credential',
-      baseUrl: '',
-      remember: true,
-    }));
     const epubSelection: SelectionInfo = {
       ...selection,
       aiContextBefore: 'Text from preceding pages.',
@@ -220,6 +199,7 @@ describe('AiPanel', () => {
       location: { kind: 'epub', cfi: 'epubcfi(/6/2)', href: 'chapter.xhtml', label: 'Chapter' },
     };
     render(<AiPanel selection={epubSelection} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/API key/), { target: { value: 'test-credential' } });
     fireEvent.click(screen.getByRole('button', { name: 'Simplify' }));
     expect(ask).toHaveBeenCalledWith(
       expect.stringContaining('Text from preceding pages.'),

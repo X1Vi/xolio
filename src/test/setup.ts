@@ -52,3 +52,10 @@ if (typeof Blob.prototype.arrayBuffer !== 'function') {
     });
   };
 }
+
+if (typeof window.isSecureContext !== 'boolean') {
+  Object.defineProperty(window, 'isSecureContext', {
+    configurable: true,
+    value: true,
+  });
+}

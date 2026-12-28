@@ -19,6 +19,7 @@ import type {
   MemoryInput,
   MemoryItem,
   MemoryScope,
+  ResearchPlan,
   RetrievedPassage,
   SourceRef,
   TraceStep,
@@ -48,6 +49,8 @@ export interface AgentRunOptions {
   readonly conceptPrompts?: readonly string[];
   /** Enable provider-native online search for this question. */
   readonly webSearch?: boolean;
+  /** Approved Deep Research query plan; skips the in-run planner call. */
+  readonly researchPlan?: ResearchPlan;
   readonly onProgress?: (message: string, step?: TraceStep) => void;
   readonly signal?: AbortSignal;
 }
@@ -741,6 +744,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
   return {
     question,
     answer: appendWebSources(answer, [...webSourcesUsed.values()]),
+    ...(answer !== initialAnswer ? { initialAnswer } : {}),
     exam,
     review: finalReview,
     evidence,

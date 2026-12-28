@@ -3,12 +3,15 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  FlaskConical,
   Info,
   Library,
   MessageSquare,
   Settings,
   Sparkles,
   X,
+  Moon,
+  Sun,
   XCircle,
 } from "./icons";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -24,10 +27,14 @@ import {
   writeDesktopLabData,
   type ChatRecord,
   type DesktopFolderInfo,
+  type LabFileData,
 } from "../context/desktopStore";
 import { restoreContextSnapshot } from "../context/service";
+import { getIndex } from "../context/indexes";
+import { indexToReadableDoc } from "../context/readable";
 import {
   listClusters,
+  listDocs,
   listLocalChats,
   loadContextConfig,
   listIndexSummaries,
@@ -39,8 +46,11 @@ import type {
   ContextConfig,
   ContextDoc,
   IndexSummary,
+  RetrievedPassage,
 } from "../context/types";
 import { errorMessage } from "../context/util";
+import { getLibraryEntry } from "../lib/db";
+import { openEntry } from "../lib/libraryOps";
 import {
   loadLabAiMemory,
   rememberLabAiKey,
@@ -53,8 +63,9 @@ import type { AiConfig } from "../ai/types";
 import { useTheme } from "../hooks/useTheme";
 import { useReaderSettings } from "../hooks/useReaderSettings";
 import type { Book } from "../lib/books";
-import { ContextReader } from "./ContextReader";
+import { ContextReader, type ContextReaderFocus } from "./ContextReader";
 import { AskPanel } from "./AskPanel";
+import { BenchmarkPanel } from "./BenchmarkPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { SourcesPanel } from "./SourcesPanel";
 import type { LabPanelProps, LabTab, NoticeTone } from "./panelTypes";
@@ -67,6 +78,7 @@ const TABS: readonly {
 }[] = [
   { id: "sources", label: "Sources", icon: Library },
   { id: "ask", label: "Ask", icon: MessageSquare },
+  { id: "eval", label: "Evaluate", icon: FlaskConical },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -84,21 +96,6 @@ function readInitialTab(): LabTab {
   } catch {
     return "sources";
   }
-}
-
-const LAB_AI_OVERRIDE_KEY = "xolio-lab-ai-key";
-const LAB_AI_OVERRIDE_ENABLED_KEY = "xolio-lab-ai-key-enabled";
-
-function readLocalValue(key: string): string {
-  try {
-    return window.localStorage.getItem(key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function readSeparateAiKeyEnabled(): boolean {
-  return readLocalValue(LAB_AI_OVERRIDE_ENABLED_KEY) === "true";
 }
 
 interface Notice {
@@ -122,41 +119,22 @@ export function LabApp(props: LabAppProps) {
     updateSettings: updateDisplaySettings,
     resetSettings: resetDisplaySettings,
   } = useReaderSettings();
-  const [aiMemory, setAiMemory] = useState<LabAiMemory>(() => {
-    const memory = loadLabAiMemory();
-    const readerKey = readerAi.config.apiKey.trim();
-    if (
-      readerKey !== "" &&
-      memory.keysByProvider[readerAi.config.providerId] !== readerKey
-    ) {
-      return rememberLabAiKey(readerAi.config.providerId, readerKey);
-    }
-    return memory;
-  });
+  const [aiMemory, setAiMemory] = useState<LabAiMemory>(() => loadLabAiMemory());
   const labProvider = aiMemory.providerId ?? readerAi.config.providerId;
-  const labModel =
-    aiMemory.providerId !== null ? aiMemory.model : readerAi.config.model;
-  const labBaseUrl =
-    aiMemory.providerId !== null ? aiMemory.baseUrl : readerAi.config.baseUrl;
+  const labModel = aiMemory.providerId !== null ? aiMemory.model : readerAi.config.model;
+  const labBaseUrl = aiMemory.providerId !== null ? aiMemory.baseUrl : readerAi.config.baseUrl;
   const [separateAiKey, setSeparateAiKeyState] = useState(() => {
-    const legacy = readLocalValue(LAB_AI_OVERRIDE_KEY);
-    if (legacy !== "") return legacy;
-    return loadLabAiMemory().keysByProvider[labProvider] ?? "";
+    const memory = loadLabAiMemory();
+    const provider = memory.providerId ?? readerAi.config.providerId;
+    return memory.keysByProvider[provider] ?? "";
   });
-  const [useSeparateAiKey, setUseSeparateAiKeyState] = useState(
-    readSeparateAiKeyEnabled,
-  );
   const [readingDoc, setReadingDoc] = useState<ContextDoc | null>(null);
   const [readingBook, setReadingBook] = useState<Book | null>(null);
+  const [readingFocus, setReadingFocus] = useState<ContextReaderFocus | null>(null);
   const providerKey =
     aiMemory.keysByProvider[labProvider] ??
-    (readerAi.config.providerId === labProvider
-      ? readerAi.config.apiKey.trim()
-      : "");
-  const trimmedSeparateKey = separateAiKey.trim();
-  const resolvedApiKey = useSeparateAiKey
-    ? trimmedSeparateKey || providerKey
-    : providerKey || trimmedSeparateKey;
+    (readerAi.config.providerId === labProvider ? readerAi.config.apiKey.trim() : "");
+  const resolvedApiKey = providerKey || separateAiKey.trim();
   const aiForRequests: AiConfig = {
     providerId: labProvider,
     model: labModel,
@@ -164,9 +142,7 @@ export function LabApp(props: LabAppProps) {
     apiKey: resolvedApiKey,
     remember: readerAi.config.remember,
   };
-  const [contextConfig, setContextConfigState] = useState<ContextConfig>(() =>
-    loadContextConfig(),
-  );
+  const [contextConfig, setContextConfigState] = useState<ContextConfig>(() => loadContextConfig());
   const [summaries, setSummaries] = useState<IndexSummary[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [chats, setChats] = useState<readonly ChatRecord[]>([]);
@@ -175,9 +151,8 @@ export function LabApp(props: LabAppProps) {
   const [lastChatId, setLastChatIdState] = useState<string | null>(
     () => loadLabUiState().lastChatId,
   );
-  const [desktop, setDesktop] = useState<DesktopFolderInfo>(() =>
-    getDesktopFolderInfo(),
-  );
+  const [desktop, setDesktop] = useState<DesktopFolderInfo>(() => getDesktopFolderInfo());
+  const [desktopSnapshotError, setDesktopSnapshotError] = useState(false);
   const [tab, setTab] = useState<LabTab>(readInitialTab);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeTimer = useRef<number | null>(null);
@@ -188,8 +163,7 @@ export function LabApp(props: LabAppProps) {
 
   useEffect(
     () => () => {
-      if (noticeTimer.current !== null)
-        window.clearTimeout(noticeTimer.current);
+      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     },
     [],
   );
@@ -197,8 +171,7 @@ export function LabApp(props: LabAppProps) {
   const notify = useCallback(
     (message: string, tone: NoticeTone = "info"): void => {
       setNotice({ id: Date.now(), message, tone });
-      if (noticeTimer.current !== null)
-        window.clearTimeout(noticeTimer.current);
+      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
       noticeTimer.current = window.setTimeout(
         () => {
           setNotice(null);
@@ -224,22 +197,18 @@ export function LabApp(props: LabAppProps) {
         if (!cancelled) setSummaries(list);
       })
       .catch((cause: unknown) => {
-        if (!cancelled)
-          notify(
-            errorMessage(cause, "Could not read indexed sources."),
-            "error",
-          );
+        if (!cancelled) {
+          notify(errorMessage(cause, "Could not read indexed sources."), "error");
+        }
       });
     listClusters()
       .then((list) => {
         if (!cancelled) setClusters(list);
       })
       .catch((cause: unknown) => {
-        if (!cancelled)
-          notify(
-            errorMessage(cause, "Could not read concept clusters."),
-            "error",
-          );
+        if (!cancelled) {
+          notify(errorMessage(cause, "Could not read concept clusters."), "error");
+        }
       });
     return () => {
       cancelled = true;
@@ -255,8 +224,18 @@ export function LabApp(props: LabAppProps) {
       let fileLastChatId: string | null = null;
       let restoredSummaries: IndexSummary[] | null = null;
       let restoredClusters: Cluster[] | null = null;
+      let snapshotError = false;
       if (info.connected) {
-        const data = await readDesktopLabData();
+        let data: LabFileData | null = null;
+        try {
+          data = await readDesktopLabData();
+        } catch (cause) {
+          snapshotError = true;
+          notify(
+            `${errorMessage(cause, "Could not read xolio-lab.json.")} It was left untouched. Open Settings and choose a different Desktop folder to repair saving.`,
+            "error",
+          );
+        }
         if (data !== null) {
           mergedChats = mergeChatRecords(localChats, data.chats);
           fileLastChatId = data.lastChatId ?? null;
@@ -270,6 +249,7 @@ export function LabApp(props: LabAppProps) {
         restoredClusters = await listClusters();
       }
       if (cancelled) return;
+      setDesktopSnapshotError(snapshotError);
       setDesktop(info);
       setChats(mergedChats);
       if (mergedChats.length > 0) {
@@ -277,20 +257,14 @@ export function LabApp(props: LabAppProps) {
       }
       if (restoredSummaries !== null) setSummaries(restoredSummaries);
       if (restoredClusters !== null) setClusters(restoredClusters);
-      if (
-        fileLastChatId !== null &&
-        mergedChats.some((chat) => chat.id === fileLastChatId)
-      ) {
+      if (fileLastChatId !== null && mergedChats.some((chat) => chat.id === fileLastChatId)) {
         setLastChatIdState((current) => current ?? fileLastChatId);
       }
     };
     restore()
       .catch((cause: unknown) => {
         if (!cancelled) {
-          notify(
-            errorMessage(cause, "Could not restore the Desktop folder."),
-            "error",
-          );
+          notify(errorMessage(cause, "Could not restore the Desktop folder."), "error");
         }
       })
       .finally(() => {
@@ -306,18 +280,12 @@ export function LabApp(props: LabAppProps) {
     replaceLocalChats(chats).catch((cause: unknown) => {
       if (localSaveWarned.current) return;
       localSaveWarned.current = true;
-      notify(
-        errorMessage(
-          cause,
-          "Could not keep a local copy of chats in this browser.",
-        ),
-        "error",
-      );
+      notify(errorMessage(cause, "Could not keep a local copy of chats in this browser."), "error");
     });
   }, [chats, chatsLoaded, notify]);
 
   useEffect(() => {
-    if (!desktop.connected || !chatsLoaded) return;
+    if (!desktop.connected || !chatsLoaded || desktopSnapshotError) return;
     let cancelled = false;
     writeDesktopLabData(chats, summaries, lastChatId, clusters)
       .then((written) => {
@@ -346,6 +314,7 @@ export function LabApp(props: LabAppProps) {
     chatsLoaded,
     clusters,
     desktop.connected,
+    desktopSnapshotError,
     lastChatId,
     notify,
     summaries,
@@ -372,13 +341,6 @@ export function LabApp(props: LabAppProps) {
       setSeparateAiKeyState(key);
       const updated = rememberLabAiKey(labProvider, key);
       setAiMemory(updated);
-      try {
-        if (key.trim() === "")
-          window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
-        else window.localStorage.setItem(LAB_AI_OVERRIDE_KEY, key);
-      } catch {
-        // The key remains usable for this page session when storage is unavailable.
-      }
     },
     [labProvider],
   );
@@ -390,10 +352,8 @@ export function LabApp(props: LabAppProps) {
       const providerChanged =
         patch.providerId !== undefined && patch.providerId !== currentProvider;
       const nextProvider = patch.providerId ?? currentProvider;
-      const currentModel =
-        memory.providerId !== null ? memory.model : readerAi.config.model;
-      const currentBaseUrl =
-        memory.providerId !== null ? memory.baseUrl : readerAi.config.baseUrl;
+      const currentModel = memory.providerId !== null ? memory.model : readerAi.config.model;
+      const currentBaseUrl = memory.providerId !== null ? memory.baseUrl : readerAi.config.baseUrl;
       let nextModel: string;
       let nextBaseUrl: string;
       let preferences = memory.preferencesByProvider;
@@ -420,53 +380,16 @@ export function LabApp(props: LabAppProps) {
         preferencesByProvider: preferences,
       });
       setAiMemory(saved);
-      if (providerChanged) {
-        const nextKey = saved.keysByProvider[nextProvider] ?? "";
-        setSeparateAiKeyState(nextKey);
-        try {
-          if (nextKey === "")
-            window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
-          else window.localStorage.setItem(LAB_AI_OVERRIDE_KEY, nextKey);
-        } catch {
-          // The key remains usable for this page session when storage is unavailable.
-        }
-      }
-      if (patch.apiKey !== undefined) {
-        setSeparateAiKeyState(patch.apiKey);
-        const updated = rememberLabAiKey(nextProvider, patch.apiKey);
-        setAiMemory(updated);
-        try {
-          if (patch.apiKey.trim() === "")
-            window.localStorage.removeItem(LAB_AI_OVERRIDE_KEY);
-          else window.localStorage.setItem(LAB_AI_OVERRIDE_KEY, patch.apiKey);
-        } catch {
-          // The key remains usable for this page session when storage is unavailable.
-        }
+      if (providerChanged || patch.apiKey !== undefined) {
+        setSeparateAiKeyState(saved.keysByProvider[nextProvider] ?? "");
       }
     },
-    [
-      readerAi.config.baseUrl,
-      readerAi.config.model,
-      readerAi.config.providerId,
-    ],
+    [readerAi.config.baseUrl, readerAi.config.model, readerAi.config.providerId],
   );
-
-  const setUseSeparateAiKey = useCallback((enabled: boolean): void => {
-    setUseSeparateAiKeyState(enabled);
-    try {
-      if (enabled)
-        window.localStorage.setItem(LAB_AI_OVERRIDE_ENABLED_KEY, "true");
-      else window.localStorage.removeItem(LAB_AI_OVERRIDE_ENABLED_KEY);
-    } catch {
-      // The choice remains usable for this page session when storage is unavailable.
-    }
-  }, []);
 
   const updateChat = useCallback((chat: ChatRecord): void => {
     setChats((previous) =>
-      previous.map((item) =>
-        item.id === chat.id ? { ...chat, updatedAt: Date.now() } : item,
-      ),
+      previous.map((item) => (item.id === chat.id ? { ...chat, updatedAt: Date.now() } : item)),
     );
   }, []);
 
@@ -476,11 +399,7 @@ export function LabApp(props: LabAppProps) {
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("tab", next);
-      window.history.replaceState(
-        null,
-        "",
-        `${url.pathname}${url.search}${url.hash}`,
-      );
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     } catch {
       // URL update is a convenience only
     }
@@ -499,6 +418,7 @@ export function LabApp(props: LabAppProps) {
       const nextChats = mergeChatRecords(chats, data?.chats ?? []);
       setChats(nextChats);
       setDesktop(info);
+      setDesktopSnapshotError(false);
       await replaceLocalChats(nextChats).catch(() => undefined);
       await refreshSources();
       await refreshClusters();
@@ -543,10 +463,7 @@ export function LabApp(props: LabAppProps) {
       await applyDesktopFolder(ready);
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      notify(
-        errorMessage(cause, "Could not connect the Desktop folder."),
-        "error",
-      );
+      notify(errorMessage(cause, "Could not connect the Desktop folder."), "error");
     }
   }, [applyDesktopFolder, notify]);
 
@@ -557,16 +474,53 @@ export function LabApp(props: LabAppProps) {
       await applyDesktopFolder(info);
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      notify(
-        errorMessage(cause, "Could not change the Desktop folder."),
-        "error",
-      );
+      notify(errorMessage(cause, "Could not change the Desktop folder."), "error");
     }
   }, [applyDesktopFolder, notify]);
 
   const appendChat = useCallback((chat: ChatRecord): void => {
     setChats((previous) => [...previous, chat]);
   }, []);
+
+  const openPassage = useCallback(
+    async (passage: RetrievedPassage): Promise<void> => {
+      const sourceId = passage.ref.sourceId;
+      const focus: ContextReaderFocus = {
+        text: passage.text,
+        label: passage.ref.label,
+        nonce: Date.now(),
+        ...(passage.ref.page !== undefined ? { page: passage.ref.page } : {}),
+      };
+      try {
+        const doc = (await listDocs()).find((item) => item.id === sourceId);
+        if (doc !== undefined) {
+          setReadingBook(null);
+          setReadingFocus(focus);
+          setReadingDoc(doc);
+          return;
+        }
+        const entry = await getLibraryEntry(sourceId);
+        if (entry !== undefined) {
+          const book = await openEntry(entry);
+          setReadingDoc(null);
+          setReadingFocus(focus);
+          setReadingBook(book);
+          return;
+        }
+        const index = await getIndex(sourceId);
+        if (index !== undefined) {
+          setReadingBook(null);
+          setReadingFocus(focus);
+          setReadingDoc(indexToReadableDoc(index));
+          return;
+        }
+        notify("That source is no longer available in the Lab.", "error");
+      } catch (cause) {
+        notify(errorMessage(cause, "Could not open that source."), "error");
+      }
+    },
+    [notify],
+  );
 
   const labAi = {
     ...readerAi,
@@ -594,11 +548,12 @@ export function LabApp(props: LabAppProps) {
     updateChat,
     aiForRequests,
     separateAiKey,
-    useSeparateAiKey,
     setSeparateAiKey,
-    setUseSeparateAiKey,
     onReadDoc: setReadingDoc,
     onReadBook: setReadingBook,
+    onOpenPassage: (passage) => {
+      void openPassage(passage);
+    },
     theme,
     toggleTheme,
     displaySettings,
@@ -606,10 +561,7 @@ export function LabApp(props: LabAppProps) {
     resetDisplaySettings,
   };
 
-  const modelLabel =
-    labAi.config.model.trim() !== ""
-      ? labAi.config.model.trim()
-      : "default model";
+  const modelLabel = labAi.config.model.trim() !== "" ? labAi.config.model.trim() : "default model";
 
   return (
     <div className={`lab-app ${tab === "ask" ? "lab-app-ask" : ""}`}>
@@ -629,17 +581,12 @@ export function LabApp(props: LabAppProps) {
               {labAi.config.providerId} · {modelLabel}
             </span>
             <span className="lab-chip lab-chip-hide-sm">
-              {contextConfig.engine === "meko"
-                ? "Meko engine"
-                : "Native engine"}{" "}
-              · {summaries.length} source{summaries.length === 1 ? "" : "s"}
+              {contextConfig.engine === "meko" ? "Meko engine" : "Native engine"} ·{" "}
+              {summaries.length} source{summaries.length === 1 ? "" : "s"}
             </span>
-            <button
-              type="button"
-              className="lab-btn lab-btn-quiet"
-              onClick={toggleTheme}
-            >
-              {theme === "dark" ? "Light mode" : "Dark mode"}
+            <button type="button" className="lab-btn lab-btn-quiet" onClick={toggleTheme}>
+              {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+              {theme === "dark" ? "Light" : "Dark"}
             </button>
             <a className="lab-btn lab-btn-quiet" href={readerHref}>
               <ArrowLeft size={15} /> {readerLabel}
@@ -657,9 +604,7 @@ export function LabApp(props: LabAppProps) {
                 role="tab"
                 aria-selected={selected}
                 className={`lab-tab ${selected ? "is-active" : ""}`}
-                onClick={() => {
-                  goTab(entry.id);
-                }}
+                onClick={() => { goTab(entry.id); }}
               >
                 <Icon size={16} />
                 <span>{entry.label}</span>
@@ -675,15 +620,30 @@ export function LabApp(props: LabAppProps) {
       <main className={`lab-main ${tab === "ask" ? "lab-main-ask" : ""}`}>
         <div className="lab-intro">
           <p>
-            <strong>Xolio 2.0 lab</strong> — index whole books and multiple
-            Markdown context documents, read the rendered context alongside the
-            agents, and chat with three shared-memory agents with full audit
-            traces. Chats are kept in this browser and saved to a file in a
-            folder you pick on your Desktop; pick earlier chats to include as
-            context for new questions. Everything runs with your own API keys,
-            stored only in this browser.
+            <strong>Xolio 2.0 lab</strong> — index whole books and multiple context documents, ask
+            cited questions, inspect the evidence behind each answer, and keep a full audit trace.
+            Chats stay in this browser and can be saved to <code>xolio-lab.json</code> in a folder
+            you pick on your Desktop. You can include earlier chats as context for new questions.
+            Everything runs with your own API keys; Lab keys stay in this tab unless you save a key
+            in the Reader’s encrypted vault.
           </p>
         </div>
+
+        {desktopSnapshotError && (
+          <div className="lab-alert lab-alert-error lab-desktop-repair-alert">
+            <AlertTriangle size={15} /> <code>xolio-lab.json</code> could not be read as a Lab
+            snapshot, so it was left untouched and Desktop saving is paused.{" "}
+            <button
+              type="button"
+              className="lab-link-btn"
+              onClick={() => {
+                goTab("settings");
+              }}
+            >
+              Open Settings
+            </button>
+          </div>
+        )}
 
         {notice !== null && (
           <div
@@ -698,9 +658,7 @@ export function LabApp(props: LabAppProps) {
             <button
               type="button"
               className="lab-toast-close"
-              onClick={() => {
-                setNotice(null);
-              }}
+              onClick={() => { setNotice(null); }}
               aria-label="Dismiss message"
             >
               <X size={15} />
@@ -708,24 +666,33 @@ export function LabApp(props: LabAppProps) {
           </div>
         )}
 
-        {tab === "sources" && <SourcesPanel {...panelProps} />}
-        {tab === "ask" && <AskPanel {...panelProps} />}
-        {tab === "settings" && <SettingsPanel {...panelProps} />}
+        <div className="lab-tab-panel" hidden={tab !== "sources"}>
+          <SourcesPanel {...panelProps} />
+        </div>
+        <div className="lab-tab-panel" hidden={tab !== "ask"}>
+          <AskPanel {...panelProps} />
+        </div>
+        <div className="lab-tab-panel" hidden={tab !== "eval"}>
+          <BenchmarkPanel {...panelProps} />
+        </div>
+        <div className="lab-tab-panel" hidden={tab !== "settings"}>
+          <SettingsPanel {...panelProps} />
+        </div>
 
         <footer className="lab-footer">
           <span>
-            <BookOpen size={14} /> Xolio Lab · original books and documents stay
-            separate from derived indexes and memories · chats saved to your
-            Desktop folder
+            <BookOpen size={14} /> Xolio Lab · original sources stay separate from AI artifacts and
+            derived indexes · optional Desktop snapshot in your chosen folder
           </span>
           <span className="lab-footer-note">
-            <XCircle size={13} /> No API keys are bundled with this app.
+            <XCircle size={13} /> No API keys bundled · keys stay in this tab unless vaulted.
           </span>
         </footer>
       </main>
       {readingDoc !== null && (
         <ContextReader
           doc={readingDoc}
+          focus={readingFocus}
           theme={theme}
           toggleTheme={toggleTheme}
           settings={displaySettings}
@@ -733,12 +700,14 @@ export function LabApp(props: LabAppProps) {
           resetSettings={resetDisplaySettings}
           onClose={() => {
             setReadingDoc(null);
+            setReadingFocus(null);
           }}
         />
       )}
       {readingDoc === null && readingBook !== null && (
         <ContextReader
           book={readingBook}
+          focus={readingFocus}
           theme={theme}
           toggleTheme={toggleTheme}
           settings={displaySettings}
@@ -746,6 +715,7 @@ export function LabApp(props: LabAppProps) {
           resetSettings={resetDisplaySettings}
           onClose={() => {
             setReadingBook(null);
+            setReadingFocus(null);
           }}
         />
       )}

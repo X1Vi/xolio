@@ -1,7 +1,7 @@
 import type { AgentMode } from "../context/agents";
 import type { EngineKind } from "../context/types";
 
-export type LabTabId = "sources" | "ask" | "settings";
+export type LabTabId = "sources" | "ask" | "eval" | "settings";
 
 export interface LabUiState {
   readonly lastChatId: string | null;
@@ -42,7 +42,7 @@ function isEngineKind(value: unknown): value is EngineKind {
 }
 
 function isLabTab(value: unknown): value is LabTabId {
-  return value === "sources" || value === "ask" || value === "settings";
+  return value === "sources" || value === "ask" || value === "eval" || value === "settings";
 }
 
 function readStored(): Record<string, unknown> {

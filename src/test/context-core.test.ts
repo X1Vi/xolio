@@ -9,6 +9,7 @@ import { IndexBuilder } from "../context/chunk";
 import {
   buildIndexFromDoc,
   buildIndexFromMarkdownText,
+  extractEpubText,
   sha256Hex,
   titleFromFileName,
 } from "../context/extract";
@@ -90,6 +91,18 @@ function makeStep(overrides: Partial<TraceStep> = {}): TraceStep {
 describe("context extraction and chunking", () => {
   beforeEach(() => {
     clearBm25Cache();
+  });
+
+  it("extracts EPUB XHTML with paragraph breaks and without scripts/styles", () => {
+    const parsed = new DOMParser().parseFromString(
+      "<html><body><h1>Title</h1><p>First paragraph.</p><script>alert(1)</script><p>Second <em>paragraph</em>.</p><ul><li>One</li><li>Two</li></ul></body></html>",
+      "text/html",
+    );
+    const text = extractEpubText(parsed.body);
+    expect(text).toContain("Title\n\nFirst paragraph.");
+    expect(text).toContain("Second paragraph.");
+    expect(text).toContain("One\n\nTwo");
+    expect(text).not.toContain("alert(1)");
   });
 
   it("parses markdown chapters, sections, and fenced code safely", async () => {

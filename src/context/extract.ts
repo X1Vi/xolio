@@ -191,6 +191,66 @@ function lookupTocTitle(map: Map<string, string>, href: string): string | null {
   return null;
 }
 
+const EPUB_BLOCK_TAGS = new Set([
+  "P",
+  "DIV",
+  "SECTION",
+  "ARTICLE",
+  "MAIN",
+  "ASIDE",
+  "LI",
+  "BLOCKQUOTE",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "PRE",
+  "TR",
+  "TABLE",
+  "UL",
+  "OL",
+  "DL",
+  "DT",
+  "DD",
+  "FIGCAPTION",
+  "HR",
+]);
+
+/**
+ * Convert an EPUB XHTML body into readable text without flattening every block
+ * into one line. Skips scripts/styles and preserves paragraph/list breaks.
+ */
+export function extractEpubText(root: Element): string {
+  let output = "";
+  const visit = (node: Node): void => {
+    if (node.nodeType === 3) {
+      output += node.textContent ?? "";
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const element = node as Element;
+    const tag = element.tagName.toUpperCase();
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return;
+    if (tag === "BR") {
+      output += "\n";
+      return;
+    }
+    const block = EPUB_BLOCK_TAGS.has(tag);
+    if (block) output += "\n";
+    for (const child of Array.from(element.childNodes)) visit(child);
+    if (block) output += "\n";
+  };
+  visit(root);
+  return output
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 async function buildIndexFromEpub(
   meta: BuildMeta,
   data: ArrayBuffer,
@@ -219,7 +279,7 @@ async function buildIndexFromEpub(
         }
         if (builder.chunkCount > 0) builder.startChapter(chapterTitle);
         else builder.startChapter(chapterTitle || meta.title);
-        builder.addText(doc.body.textContent);
+        builder.addText(extractEpubText(doc.body));
         section.unload();
       } catch (cause) {
         // A broken spine item must not abort the whole book.
@@ -366,6 +426,11 @@ async function buildIndexFromPdfWithText(
   await yieldToUi();
   throwIfAborted(signal);
   if (builder.chunkCount === 0) {
+    if (meta.format === "pdf") {
+      throw new Error(
+        "No extractable text was found in that PDF — it may be a scanned image PDF. OCR is not supported yet.",
+      );
+    }
     builder.startChapter(meta.title || "Document");
     builder.addText(meta.title || "Empty document");
   }

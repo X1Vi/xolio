@@ -45,6 +45,10 @@ export async function handleOpenCodeProxy(
     return null;
   }
   if (!url.pathname.startsWith(PROXY_PREFIX)) return null;
+  const requestOrigin = request.headers.get("Origin");
+  if (requestOrigin !== null && requestOrigin !== url.origin) {
+    return jsonError(403, "forbidden_origin", "Cross-origin requests are not allowed.");
+  }
   const rest = url.pathname.slice(PROXY_PREFIX.length);
   const allowedMethods = ALLOWED_ROUTES[rest];
   if (allowedMethods === undefined) {

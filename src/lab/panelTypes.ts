@@ -4,13 +4,14 @@ import type {
   ContextConfig,
   ContextDoc,
   IndexSummary,
+  RetrievedPassage,
 } from "../context/types";
 import type { AiConfigState } from "../ai/settings";
 import type { Book } from "../lib/books";
 import type { ReaderDisplaySettings } from "../lib/display";
 import type { Theme } from "../hooks/useTheme";
 
-export type LabTab = "sources" | "ask" | "settings";
+export type LabTab = "sources" | "ask" | "eval" | "settings";
 export type NoticeTone = "info" | "error" | "success";
 
 export interface LabPanelProps {
@@ -36,11 +37,10 @@ export interface LabPanelProps {
   readonly updateChat: (chat: ChatRecord) => void;
   readonly aiForRequests: AiConfigState["config"];
   readonly separateAiKey: string;
-  readonly useSeparateAiKey: boolean;
   readonly setSeparateAiKey: (key: string) => void;
-  readonly setUseSeparateAiKey: (enabled: boolean) => void;
   readonly onReadDoc: (doc: ContextDoc) => void;
   readonly onReadBook: (book: Book) => void;
+  readonly onOpenPassage: (passage: RetrievedPassage) => void;
   readonly theme: Theme;
   readonly toggleTheme: () => void;
   readonly displaySettings: ReaderDisplaySettings;
