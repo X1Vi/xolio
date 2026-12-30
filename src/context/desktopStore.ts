@@ -29,8 +29,10 @@ export interface ChatRecord extends AgentRunResult {
   readonly webSearch?: boolean;
   /** Earlier turns in the same conversation thread supplied as context for this question. */
   readonly history?: readonly ChatTurn[];
-  /** Other saved chats the user chose to include as extra context for this question. */
+  /** Saved chats (auto from the same clusters + manual picks) used as context for this question. */
   readonly contextChatIds?: readonly string[];
+  /** Effective clusters whose recent chats were remembered as context automatically. */
+  readonly contextClusterIds?: readonly string[];
   /** Claim-level citation check results (AI-assisted, not a guarantee). */
   readonly claimChecks?: readonly ClaimCheck[];
   readonly recommendations?: readonly string[];

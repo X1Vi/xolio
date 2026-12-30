@@ -4,14 +4,18 @@ import {
   Cloud,
   Cpu,
   Download,
+  Eye,
+  EyeOff,
   FolderOpen,
   Info,
   KeyRound,
   Loader2,
+  Lock,
   PlugZap,
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Unlock,
   XCircle,
 } from "./icons";
 import { useMemo, useState } from "react";
@@ -29,11 +33,22 @@ import { errorMessage } from "../context/util";
 import { PROVIDERS, getPreset, resolveModelName } from "../ai/providers";
 import { validateConfig } from "../ai/settings";
 import type { ProviderId } from "../ai/types";
+import { MIN_VAULT_PASSPHRASE_LENGTH, type VaultPayload } from "../ai/vault";
 import { formatUsd } from "../context/trace";
 import { downloadText, formatMs } from "./format";
 import type { LabPanelProps } from "./panelTypes";
 
 type TestStatus = "idle" | "testing" | "ok" | "error";
+type VaultFormMode = "closed" | "unlock" | "save" | "update";
+
+function vaultKeysLabel(payload: VaultPayload): string {
+  const keys: string[] = [];
+  if (payload.apiKey.trim() !== "") {
+    keys.push(`${getPreset(payload.providerId).label} API key`);
+  }
+  if (payload.mekoApiKey.trim() !== "") keys.push("Meko API key");
+  return keys.length > 0 ? keys.join(" + ") : "saved keys";
+}
 
 interface AiTestResult {
   readonly status: TestStatus;
@@ -76,6 +91,7 @@ function datapackCreationHint(cause: unknown): string {
 export function SettingsPanel(props: LabPanelProps) {
   const {
     ai,
+    vault,
     aiForRequests,
     separateAiKey,
     setSeparateAiKey,
@@ -95,6 +111,17 @@ export function SettingsPanel(props: LabPanelProps) {
   const [aiTest, setAiTest] = useState<AiTestResult>({ status: "idle", message: "" });
   const [mekoTest, setMekoTest] = useState<MekoTestResult>({ status: "idle", message: "" });
   const [datapacks, setDatapacks] = useState<MekoDatapack[] | null>(null);
+  const [showLabKey, setShowLabKey] = useState(false);
+  const [showMekoKey, setShowMekoKey] = useState(false);
+  const [vaultFormMode, setVaultFormMode] = useState<VaultFormMode>("closed");
+  const [vaultPassword, setVaultPassword] = useState("");
+  const [vaultConfirmation, setVaultConfirmation] = useState("");
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultMessage, setVaultMessage] = useState<string | null>(null);
+
+  const hasProviderKey = aiForRequests.apiKey.trim() !== "";
+  const hasMekoKey = contextConfig.mekoApiKey.trim() !== "";
+  const hasCurrentKeys = hasProviderKey || hasMekoKey;
 
   const mekoClient = useMemo(
     () => ({
@@ -208,6 +235,90 @@ export function SettingsPanel(props: LabPanelProps) {
     );
   };
 
+  const openVaultForm = (mode: Exclude<VaultFormMode, "closed">): void => {
+    setVaultFormMode(mode);
+    setVaultPassword("");
+    setVaultConfirmation("");
+    setVaultMessage(null);
+  };
+
+  const closeVaultForm = (): void => {
+    setVaultFormMode("closed");
+    setVaultPassword("");
+    setVaultConfirmation("");
+    setVaultMessage(null);
+  };
+
+  const submitVaultForm = (): void => {
+    if (vaultFormMode === "closed") return;
+    if (vaultFormMode === "save" && vaultPassword !== vaultConfirmation) {
+      setVaultMessage("The vault passwords do not match.");
+      return;
+    }
+    const mode = vaultFormMode;
+    setVaultBusy(true);
+    setVaultMessage(null);
+    const action =
+      mode === "unlock"
+        ? vault.unlock(vaultPassword)
+        : mode === "save"
+          ? vault.save(vaultPassword)
+          : vault.update(vaultPassword);
+    void action
+      .then((payload) => {
+        const label = vaultKeysLabel(payload);
+        if (mode === "unlock") {
+          const mismatchHint =
+            payload.apiKey.trim() !== "" && payload.providerId !== ai.config.providerId
+              ? ` Select ${getPreset(payload.providerId).label} as the provider to use its key.`
+              : "";
+          notify(`Unlocked ${label} for this tab.${mismatchHint}`, "success");
+        } else {
+          notify(`Saved ${label} in the encrypted vault.`, "success");
+        }
+        closeVaultForm();
+      })
+      .catch((cause: unknown) => {
+        setVaultMessage(
+          cause instanceof Error ? cause.message : "Could not update the encrypted vault.",
+        );
+      })
+      .finally(() => {
+        setVaultBusy(false);
+      });
+  };
+
+  const saveVaultChanges = (): void => {
+    setVaultBusy(true);
+    setVaultMessage(null);
+    void vault
+      .update()
+      .then((payload) => {
+        notify(
+          `Saved ${vaultKeysLabel(payload)} in the encrypted vault with the same password.`,
+          "success",
+        );
+      })
+      .catch((cause: unknown) => {
+        notify(errorMessage(cause, "Could not update the encrypted vault."), "error");
+      })
+      .finally(() => {
+        setVaultBusy(false);
+      });
+  };
+
+  const lockVault = (): void => {
+    vault.lock();
+    closeVaultForm();
+    notify("Locked the vault and cleared its keys from this tab.", "info");
+  };
+
+  const forgetVault = (): void => {
+    vault.forget();
+    closeVaultForm();
+    notify("Deleted the saved vault from this device.", "info");
+  };
+
   return (
     <div className="lab-panel">
       <section className="lab-card">
@@ -215,10 +326,9 @@ export function SettingsPanel(props: LabPanelProps) {
           <KeyRound size={18} /> AI provider &amp; model
         </h2>
         <p className="lab-muted">
-          Lab remembers provider/model preferences on this device. API keys stay in memory for this
-          tab only, or come from the Reader’s unlocked session; use the Reader’s encrypted vault if
-          you want a saved key across restarts. Lab keys are never copied into chats, Desktop files,
-          or Markdown exports.
+          Lab remembers provider/model preferences on this device. API keys stay in this tab only,
+          unless you save them in the encrypted key vault below and unlock it. Lab keys are never
+          copied into chats, Desktop files, or Markdown exports.
         </p>
 
         <div className="lab-form-grid">
@@ -279,28 +389,43 @@ export function SettingsPanel(props: LabPanelProps) {
         </div>
         <div className="lab-alert lab-alert-info">
           {separateAiKey.trim() !== ""
-            ? `Lab is using its tab-only override key for ${preset.label}.`
+            ? `Lab is using the tab key for ${preset.label}.`
             : ai.config.apiKey.trim() !== ""
-              ? `Lab is using the Reader’s unlocked key for ${preset.label} in this tab.`
-              : ai.vaultStatus === "locked"
-                ? "The Reader's saved API key is locked. Unlock it in the Reader, or enter a Lab key below."
+              ? `Lab is using the unlocked key for ${preset.label} in this tab.`
+              : vault.status === "locked"
+                ? "Saved keys are locked. Unlock them in the encrypted key vault below, or enter a Lab key here."
                 : `No key for ${preset.label} in this tab yet. Enter one below or in the Reader's AI settings.`}
         </div>
-        <label className="lab-field">
-          <span className="lab-field-label">Lab key override (optional)</span>
-          <input
-            type="password"
-            value={separateAiKey}
-            placeholder={preset.apiKeyHint}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => { setSeparateAiKey(event.target.value); }}
-          />
+        <div className="lab-field">
+          <label className="lab-field-label" htmlFor="lab-ai-key">
+            Lab key override (optional)
+          </label>
+          <div className="lab-key-input">
+            <input
+              id="lab-ai-key"
+              type={showLabKey ? "text" : "password"}
+              value={separateAiKey}
+              placeholder={preset.apiKeyHint}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => { setSeparateAiKey(event.target.value); }}
+            />
+            <button
+              type="button"
+              className="lab-key-toggle"
+              aria-label={showLabKey ? "Hide Lab API key" : "Show Lab API key"}
+              aria-pressed={showLabKey}
+              onClick={() => { setShowLabKey((shown) => !shown); }}
+            >
+              {showLabKey ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+            </button>
+          </div>
           <span className="lab-field-hint">
             Stored for this tab session only — never in localStorage, chats, Desktop files, or
-            Markdown exports. Clear it to fall back to the Reader’s current key for this provider.
+            Markdown exports. Unlocking the vault loads your saved provider key here; clear it to
+            fall back to the Reader’s current key for this provider.
           </span>
-        </label>
+        </div>
         {preset.suggestedModels.length > 0 && (
           <div className="lab-row lab-row-wrap">
             <span className="lab-muted lab-small">Suggested models:</span>
@@ -373,6 +498,208 @@ export function SettingsPanel(props: LabPanelProps) {
 
       <section className="lab-card">
         <h2>
+          <ShieldCheck size={18} /> Encrypted key vault
+        </h2>
+        <p className="lab-muted">
+          Save your AI provider API key (for example DeepSeek) and your Meko API key together on
+          this device under one password. Unlocking loads both keys into this tab; the password and
+          keys are never sent anywhere or included in chats, Desktop files, or Markdown exports.
+        </p>
+
+        {!vault.available && (
+          <div className="lab-alert lab-alert-warn">
+            <AlertTriangle size={15} /> Encrypted storage requires HTTPS. You can still enter keys
+            for this tab, but the vault cannot be saved or unlocked on this address.
+          </div>
+        )}
+
+        {!vault.available && vault.status !== "none" && (
+          <div className="lab-row lab-row-wrap">
+            <button type="button" className="lab-btn lab-btn-danger" onClick={forgetVault}>
+              <Trash2 size={15} /> Forget saved keys
+            </button>
+          </div>
+        )}
+
+        {vault.available && vault.status === "none" && (
+          <>
+            <div className="lab-alert lab-alert-info">
+              <Info size={15} /> No encrypted vault yet. Enter a provider key and/or Meko key above,
+              then protect both with one password.
+            </div>
+            <div className="lab-row lab-row-wrap">
+              <button
+                type="button"
+                className="lab-btn lab-btn-primary"
+                disabled={!hasCurrentKeys || vaultBusy}
+                onClick={() => {
+                  openVaultForm("save");
+                }}
+              >
+                <Lock size={15} /> Save keys to vault
+              </button>
+            </div>
+            {!hasCurrentKeys && (
+              <p className="lab-muted lab-small">
+                Add an AI provider key or a Meko API key first, then save them here.
+              </p>
+            )}
+          </>
+        )}
+
+        {vault.available && vault.status === "locked" && (
+          <>
+            <div className="lab-alert lab-alert-info">
+              <Unlock size={15} /> Saved keys are locked on this device. Unlock with your vault
+              password to load them into this tab.
+            </div>
+            <div className="lab-row lab-row-wrap">
+              <button
+                type="button"
+                className="lab-btn lab-btn-primary"
+                disabled={vaultBusy}
+                onClick={() => {
+                  openVaultForm("unlock");
+                }}
+              >
+                <Unlock size={15} /> Unlock saved keys
+              </button>
+              {hasCurrentKeys && (
+                <button
+                  type="button"
+                  className="lab-btn"
+                  disabled={vaultBusy}
+                  onClick={() => {
+                    openVaultForm("update");
+                  }}
+                >
+                  <Lock size={15} /> Update saved keys
+                </button>
+              )}
+              <button
+                type="button"
+                className="lab-btn lab-btn-danger"
+                disabled={vaultBusy}
+                onClick={forgetVault}
+              >
+                <Trash2 size={15} /> Forget saved keys
+              </button>
+            </div>
+          </>
+        )}
+
+        {vault.available && vault.status === "unlocked" && (
+          <>
+            <div className="lab-alert lab-alert-ok">
+              <CheckCircle2 size={15} /> Vault unlocked for this tab. Saved provider and Meko keys
+              are available above; new keys you enter can be saved with the same password.
+            </div>
+            <div className="lab-row lab-row-wrap">
+              <button
+                type="button"
+                className="lab-btn lab-btn-primary"
+                disabled={!hasCurrentKeys || vaultBusy}
+                onClick={saveVaultChanges}
+              >
+                <Lock size={15} /> Save changes to vault
+              </button>
+              <button type="button" className="lab-btn" disabled={vaultBusy} onClick={lockVault}>
+                <Lock size={15} /> Lock now
+              </button>
+              <button
+                type="button"
+                className="lab-btn lab-btn-danger"
+                disabled={vaultBusy}
+                onClick={forgetVault}
+              >
+                <Trash2 size={15} /> Forget saved keys
+              </button>
+            </div>
+          </>
+        )}
+
+        {vault.available && vaultFormMode !== "closed" && (
+          <div className="lab-vault-form">
+            <div className="lab-form-grid">
+              <label className="lab-field">
+                <span className="lab-field-label">
+                  {vaultFormMode === "save" ? "New vault password" : "Vault password"}
+                </span>
+                <input
+                  type="password"
+                  value={vaultPassword}
+                  placeholder={
+                    vaultFormMode === "save"
+                      ? `At least ${String(MIN_VAULT_PASSPHRASE_LENGTH)} characters`
+                      : "Password used for the vault"
+                  }
+                  autoComplete={vaultFormMode === "save" ? "new-password" : "current-password"}
+                  onChange={(event) => {
+                    setVaultPassword(event.target.value);
+                  }}
+                />
+              </label>
+              {vaultFormMode === "save" && (
+                <label className="lab-field">
+                  <span className="lab-field-label">Confirm vault password</span>
+                  <input
+                    type="password"
+                    value={vaultConfirmation}
+                    autoComplete="new-password"
+                    onChange={(event) => {
+                      setVaultConfirmation(event.target.value);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            <p className="lab-muted lab-small">
+              {vaultFormMode === "save"
+                ? `Use at least ${String(MIN_VAULT_PASSPHRASE_LENGTH)} characters. One password encrypts both your provider key and Meko key; it cannot be recovered.`
+                : vaultFormMode === "update"
+                  ? "Enter your existing vault password. Your current provider and Meko keys are saved under that same password."
+                  : "Unlock once for this browser tab."}
+            </p>
+            <div className="lab-row lab-row-wrap">
+              <button
+                type="button"
+                className="lab-btn lab-btn-primary"
+                disabled={vaultBusy || vaultPassword === ""}
+                onClick={submitVaultForm}
+              >
+                {vaultBusy ? (
+                  <Loader2 size={15} className="lab-spin" />
+                ) : vaultFormMode === "unlock" ? (
+                  <Unlock size={15} />
+                ) : (
+                  <Lock size={15} />
+                )}
+                {vaultFormMode === "unlock"
+                  ? "Unlock"
+                  : vaultFormMode === "save"
+                    ? "Encrypt & save keys"
+                    : "Save to vault"}
+              </button>
+              <button
+                type="button"
+                className="lab-btn"
+                disabled={vaultBusy}
+                onClick={closeVaultForm}
+              >
+                Cancel
+              </button>
+            </div>
+            {vaultMessage !== null && (
+              <div className="lab-alert lab-alert-error">
+                <XCircle size={15} /> {vaultMessage}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="lab-card">
+        <h2>
           <Cpu size={18} /> Context engine
         </h2>
         <p className="lab-muted">
@@ -418,7 +745,8 @@ export function SettingsPanel(props: LabPanelProps) {
             <p className="lab-muted">
               Optional. Needed for the Meko engine and for uploading sources to Meko. Requests go
               through same-origin proxy routes; your key is forwarded per request, never stored on
-              the server, and kept in this tab only. Get a key and datapack from{" "}
+              the server, and kept in this tab only (or unlocked from the encrypted vault above).
+              Get a key and datapack from{" "}
               <a href="https://mekodata.ai" target="_blank" rel="noreferrer">
                 mekodata.ai
               </a>
@@ -428,21 +756,39 @@ export function SettingsPanel(props: LabPanelProps) {
         </div>
 
         <div className="lab-form-grid">
-          <label className="lab-field">
-            <span className="lab-field-label">Meko API key (yours)</span>
-            <input
-              type="password"
-              value={contextConfig.mekoApiKey}
-              placeholder="mko_tkn_…"
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => { updateContext({ mekoApiKey: event.target.value }); }}
-            />
+          <div className="lab-field">
+            <label className="lab-field-label" htmlFor="lab-meko-key">
+              Meko API key (yours)
+            </label>
+            <div className="lab-key-input">
+              <input
+                id="lab-meko-key"
+                type={showMekoKey ? "text" : "password"}
+                value={contextConfig.mekoApiKey}
+                placeholder="mko_tkn_…"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => {
+                  updateContext({ mekoApiKey: event.target.value });
+                }}
+              />
+              <button
+                type="button"
+                className="lab-key-toggle"
+                aria-label={showMekoKey ? "Hide Meko API key" : "Show Meko API key"}
+                aria-pressed={showMekoKey}
+                onClick={() => {
+                  setShowMekoKey((shown) => !shown);
+                }}
+              >
+                {showMekoKey ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+              </button>
+            </div>
             <span className="lab-field-hint">
               Kept for this tab session only. Never written to localStorage, app code, or Desktop
-              files.
+              files. Unlocking the vault loads the saved Meko key here.
             </span>
-          </label>
+          </div>
           <label className="lab-field">
             <span className="lab-field-label">Meko account ID</span>
             <input
@@ -681,9 +1027,10 @@ export function SettingsPanel(props: LabPanelProps) {
         </h2>
         <ul className="lab-plain-list">
           <li>
-            <strong>Keys stay in this tab unless you vault them.</strong> Lab and Meko keys are
-            memory/session-only. Reader AI keys persist only in the encrypted vault after you set a
-            passphrase. Nothing is stored on Xolio’s server.
+            <strong>Keys stay in this tab unless you vault them.</strong> The encrypted vault can
+            hold your AI provider key and Meko key together under one password (AES-GCM,
+            PBKDF2-SHA-256). Unlocked keys live in this tab’s session storage until you lock or
+            clear them, or close the tab. Nothing is stored on Xolio’s server.
           </li>
           <li>
             <strong>Separate local context storage.</strong> Indexes, uploaded context docs, and a

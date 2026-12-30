@@ -6863,3 +6863,122 @@
   font-weight: 650;
   cursor: pointer;
 }
+
+/* ── Key vault & key reveal ──────────────────────────────────────────────── */
+
+.lab-key-input {
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.lab-key-input > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lab-key-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.62rem;
+  border: 1px solid var(--lab-border);
+  border-radius: var(--lab-radius-sm);
+  background: var(--lab-panel-2);
+  color: var(--lab-muted);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.lab-key-toggle:hover {
+  border-color: var(--lab-accent);
+  background: color-mix(in srgb, var(--lab-accent) 9%, var(--lab-panel-2));
+  color: var(--lab-accent);
+}
+
+.lab-key-toggle:focus-visible {
+  outline: none;
+  border-color: var(--lab-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lab-accent) 20%, transparent);
+}
+
+.lab-vault-form {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--lab-border);
+  border-radius: var(--lab-radius-sm);
+  background: var(--lab-panel-2);
+}
+
+.lab-vault-form > .lab-form-grid .lab-field:first-child {
+  margin-top: 0;
+}
+
+.lab-vault-form .lab-row {
+  margin-top: 0.65rem;
+}
+
+/* ── Chat context cluster scope ──────────────────────────────────────────── */
+
+.lab-context-clusters {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px dashed var(--lab-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--lab-bg) 18%, var(--lab-panel));
+}
+
+.lab-options-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+}
+
+.lab-options-subtitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.lab-options-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.lab-options-check input {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--lab-accent);
+  cursor: pointer;
+}
+
+.lab-options-check input:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.lab-options-context-cluster-list {
+  display: grid;
+  gap: 0.3rem;
+  max-height: 11rem;
+  padding-right: 0.15rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}

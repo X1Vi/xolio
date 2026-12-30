@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Cluster } from "../context/types";
 import { AskOptionsModal } from "../lab/AskOptionsModal";
@@ -30,6 +30,12 @@ function renderModal(overrides: Partial<Parameters<typeof AskOptionsModal>[0]> =
     contextChatIds: [],
     onToggleContextChat: vi.fn(),
     onClearContextChats: vi.fn(),
+    contextClusterIds: null,
+    autoContextChatIds: [],
+    onFollowFocusClustersForContext: vi.fn(),
+    onChooseContextClusters: vi.fn(),
+    onToggleContextCluster: vi.fn(),
+    onClearContextClusters: vi.fn(),
     running: false,
     onClose: vi.fn(),
     ...overrides,
@@ -78,5 +84,71 @@ describe("AskOptionsModal", () => {
     expect(clear).toBeDisabled();
     expect(screen.getByRole("button", { name: /3-agent review/i })).toBeDisabled();
     expect(props.onClearClusters).not.toHaveBeenCalled();
+  });
+
+  it("lets the user choose different clusters for chat context", () => {
+    const otherCluster: Cluster = {
+      id: "cluster-2",
+      name: "Finance",
+      description: "Money lens",
+      sourceIds: ["doc-3"],
+      createdAt: 2,
+      updatedAt: 2,
+    };
+    const props = renderModal({
+      clusters: [cluster, otherCluster],
+      selectedClusterIds: ["cluster-1"],
+      contextClusterIds: ["cluster-2"],
+      autoContextChatIds: ["chat-1"],
+      chats: [
+        {
+          id: "chat-1",
+          createdAt: 1,
+          sessionId: "session-1",
+          mode: "tutor",
+          useMemory: false,
+          question: "What is cash flow?",
+          answer: "Cash flow is money moving.",
+          evidence: "",
+          passages: [],
+          steps: [],
+          totals: {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheReadTokens: 0,
+            costUsd: null,
+            latencyMs: 0,
+            remoteCalls: 0,
+          },
+          engine: "native",
+          clusterIds: ["cluster-2"],
+        },
+      ],
+    });
+    expect(screen.getByText("Custom: Finance")).toBeInTheDocument();
+    const contextGroup = screen.getByRole("group", { name: "Clusters to use for chat context" });
+    expect(contextGroup).toBeInTheDocument();
+    expect(screen.getByText(/Automatically remembers the last 5 chats from Finance/)).toBeInTheDocument();
+    const autoCheckbox = screen.getByRole("checkbox", { name: /What is cash flow\?/ });
+    expect(autoCheckbox).toBeChecked();
+    expect(autoCheckbox).toBeDisabled();
+    expect(screen.getByText(/auto context \(same clusters\)/)).toBeInTheDocument();
+
+    fireEvent.click(within(contextGroup).getByRole("button", { name: /Strategy/ }));
+    expect(props.onToggleContextCluster).toHaveBeenCalledWith("cluster-1");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Use the same clusters as focus clusters/ }));
+    expect(props.onFollowFocusClustersForContext).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off cluster context" }));
+    expect(props.onClearContextClusters).toHaveBeenCalled();
+  });
+
+  it("follows focus clusters for context by default", () => {
+    const props = renderModal({ selectedClusterIds: ["cluster-1"] });
+    expect(screen.getByText("Same as focus: Strategy")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Automatically remembers the last 5 chats from Strategy/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Use the same clusters as focus clusters/ }));
+    expect(props.onChooseContextClusters).toHaveBeenCalled();
   });
 });

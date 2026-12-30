@@ -14,7 +14,7 @@ import {
   Sun,
   XCircle,
 } from "./icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   chooseDesktopFolder,
   getDesktopFolderInfo,
@@ -60,6 +60,7 @@ import {
 import { loadLabUiState, saveLabUiState } from "./labUiState";
 import { useAiConfig } from "../ai/settings";
 import type { AiConfig } from "../ai/types";
+import { decryptVault, readStoredVault, type VaultPayload } from "../ai/vault";
 import { useTheme } from "../hooks/useTheme";
 import { useReaderSettings } from "../hooks/useReaderSettings";
 import type { Book } from "../lib/books";
@@ -68,7 +69,7 @@ import { AskPanel } from "./AskPanel";
 import { BenchmarkPanel } from "./BenchmarkPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { SourcesPanel } from "./SourcesPanel";
-import type { LabPanelProps, LabTab, NoticeTone } from "./panelTypes";
+import type { LabPanelProps, LabTab, LabVaultControls, NoticeTone } from "./panelTypes";
 import "./lab.css";
 
 const TABS: readonly {
@@ -113,6 +114,12 @@ export interface LabAppProps {
 export function LabApp(props: LabAppProps) {
   const { readerHref = "/m", readerLabel = "Open reader" } = props;
   const readerAi = useAiConfig();
+  const {
+    unlockVault: unlockReaderVault,
+    saveToVault: saveReaderVault,
+    lockVault: lockReaderVault,
+    forgetVault: forgetReaderVault,
+  } = readerAi;
   const { theme, toggleTheme } = useTheme();
   const {
     settings: displaySettings,
@@ -135,19 +142,24 @@ export function LabApp(props: LabAppProps) {
     aiMemory.keysByProvider[labProvider] ??
     (readerAi.config.providerId === labProvider ? readerAi.config.apiKey.trim() : "");
   const resolvedApiKey = providerKey || separateAiKey.trim();
-  const aiForRequests: AiConfig = {
-    providerId: labProvider,
-    model: labModel,
-    baseUrl: labBaseUrl,
-    apiKey: resolvedApiKey,
-    remember: readerAi.config.remember,
-  };
+  const aiForRequests: AiConfig = useMemo(
+    () => ({
+      providerId: labProvider,
+      model: labModel,
+      baseUrl: labBaseUrl,
+      apiKey: resolvedApiKey,
+      remember: readerAi.config.remember,
+    }),
+    [labProvider, labModel, labBaseUrl, resolvedApiKey, readerAi.config.remember],
+  );
   const [contextConfig, setContextConfigState] = useState<ContextConfig>(() => loadContextConfig());
   const [summaries, setSummaries] = useState<IndexSummary[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [chats, setChats] = useState<readonly ChatRecord[]>([]);
   const [chatsLoaded, setChatsLoaded] = useState(false);
   const localSaveWarned = useRef(false);
+  const vaultPassphraseRef = useRef<string | null>(null);
+  const vaultLoadedPayloadRef = useRef<VaultPayload | null>(null);
   const [lastChatId, setLastChatIdState] = useState<string | null>(
     () => loadLabUiState().lastChatId,
   );
@@ -387,6 +399,143 @@ export function LabApp(props: LabAppProps) {
     [readerAi.config.baseUrl, readerAi.config.model, readerAi.config.providerId],
   );
 
+  const applyVaultPayload = useCallback(
+    (payload: VaultPayload): void => {
+      const providerKey = payload.apiKey.trim();
+      if (providerKey !== "") {
+        if (payload.providerId === labProvider) {
+          setSeparateAiKey(providerKey);
+        } else {
+          setAiMemory(rememberLabAiKey(payload.providerId, providerKey));
+        }
+      }
+      const mekoKey = payload.mekoApiKey.trim();
+      if (mekoKey !== "") updateContext({ mekoApiKey: mekoKey });
+      vaultLoadedPayloadRef.current = payload;
+    },
+    [labProvider, setSeparateAiKey, updateContext],
+  );
+
+  const clearVaultLoadedKeys = useCallback((): void => {
+    const loaded = vaultLoadedPayloadRef.current;
+    if (loaded !== null) {
+      if (loaded.apiKey.trim() !== "") {
+        const updated = rememberLabAiKey(loaded.providerId, "");
+        setAiMemory(updated);
+        if (loaded.providerId === labProvider) {
+          setSeparateAiKeyState(updated.keysByProvider[labProvider] ?? "");
+        }
+      }
+      if (loaded.mekoApiKey.trim() !== "") {
+        setContextConfigState((current) => ({ ...current, mekoApiKey: "" }));
+      }
+    }
+    vaultLoadedPayloadRef.current = null;
+  }, [labProvider]);
+
+  /**
+   * Config to encrypt for the current Lab keys. An existing provider key is
+   * kept when it belongs to another provider, or when updating a locked vault
+   * whose fields are empty (unless the user unlocked and cleared them).
+   */
+  const buildVaultSaveConfig = useCallback(
+    (existing: VaultPayload | null, preserveMissingProviderKey: boolean): AiConfig => {
+      const providerKey = aiForRequests.apiKey.trim();
+      const existingKey = existing?.apiKey.trim() ?? "";
+      if (
+        providerKey === "" &&
+        existing !== null &&
+        existingKey !== "" &&
+        (preserveMissingProviderKey || existing.providerId !== aiForRequests.providerId)
+      ) {
+        return {
+          ...aiForRequests,
+          providerId: existing.providerId,
+          baseUrl: existing.baseUrl,
+          apiKey: existingKey,
+        };
+      }
+      return { ...aiForRequests, apiKey: providerKey };
+    },
+    [aiForRequests],
+  );
+
+  const unlockVault = useCallback(
+    async (passphrase: string): Promise<VaultPayload> => {
+      const payload = await unlockReaderVault(passphrase);
+      vaultPassphraseRef.current = passphrase;
+      applyVaultPayload(payload);
+      return payload;
+    },
+    [applyVaultPayload, unlockReaderVault],
+  );
+
+  const saveVault = useCallback(
+    async (passphrase: string): Promise<VaultPayload> => {
+      const config = buildVaultSaveConfig(null, false);
+      const mekoKey = contextConfig.mekoApiKey.trim();
+      if (config.apiKey.trim() === "" && mekoKey === "") {
+        throw new Error("Enter an AI provider key or a Meko API key before saving the vault.");
+      }
+      const payload = await saveReaderVault(passphrase, { config, mekoApiKey: mekoKey });
+      vaultPassphraseRef.current = passphrase;
+      vaultLoadedPayloadRef.current = payload;
+      return payload;
+    },
+    [buildVaultSaveConfig, contextConfig.mekoApiKey, saveReaderVault],
+  );
+
+  const updateVault = useCallback(
+    async (passphrase?: string): Promise<VaultPayload> => {
+      const cached = vaultPassphraseRef.current;
+      const password = passphrase ?? cached;
+      if (password === null || password === "") {
+        throw new Error("Enter the vault password to save your keys.");
+      }
+      const envelope = readStoredVault();
+      if (envelope === null) {
+        throw new Error("No encrypted vault was found on this device.");
+      }
+      let existing = vaultLoadedPayloadRef.current;
+      if (password !== cached) {
+        // Verify the existing password and read its contents before replacing the vault.
+        existing = await decryptVault(envelope, password);
+      }
+      const config = buildVaultSaveConfig(existing, vaultLoadedPayloadRef.current === null);
+      const mekoKey = contextConfig.mekoApiKey.trim();
+      if (config.apiKey.trim() === "" && mekoKey === "") {
+        throw new Error("Enter an AI provider key or a Meko API key before saving the vault.");
+      }
+      const payload = await saveReaderVault(password, { config, mekoApiKey: mekoKey });
+      vaultPassphraseRef.current = password;
+      vaultLoadedPayloadRef.current = payload;
+      return payload;
+    },
+    [buildVaultSaveConfig, contextConfig.mekoApiKey, saveReaderVault],
+  );
+
+  const lockVault = useCallback((): void => {
+    clearVaultLoadedKeys();
+    lockReaderVault();
+    vaultPassphraseRef.current = null;
+  }, [clearVaultLoadedKeys, lockReaderVault]);
+
+  const forgetVault = useCallback((): void => {
+    clearVaultLoadedKeys();
+    forgetReaderVault();
+    vaultPassphraseRef.current = null;
+  }, [clearVaultLoadedKeys, forgetReaderVault]);
+
+  const vault: LabVaultControls = {
+    status: readerAi.vaultStatus,
+    available: readerAi.vaultAvailable,
+    unlock: unlockVault,
+    save: saveVault,
+    update: updateVault,
+    lock: lockVault,
+    forget: forgetVault,
+  };
+
   const updateChat = useCallback((chat: ChatRecord): void => {
     setChats((previous) =>
       previous.map((item) => (item.id === chat.id ? { ...chat, updatedAt: Date.now() } : item)),
@@ -529,6 +678,7 @@ export function LabApp(props: LabAppProps) {
   };
   const panelProps: LabPanelProps = {
     ai: labAi,
+    vault,
     contextConfig,
     summaries,
     clusters,
@@ -623,9 +773,11 @@ export function LabApp(props: LabAppProps) {
             <strong>Xolio 2.0 lab</strong> — index whole books and multiple context documents, ask
             cited questions, inspect the evidence behind each answer, and keep a full audit trace.
             Chats stay in this browser and can be saved to <code>xolio-lab.json</code> in a folder
-            you pick on your Desktop. You can include earlier chats as context for new questions.
-            Everything runs with your own API keys; Lab keys stay in this tab unless you save a key
-            in the Reader’s encrypted vault.
+            you pick on your Desktop. The last 5 chats from your focus clusters are carried as
+            context automatically, and you can choose different clusters for context or add earlier
+            chats manually in Options. Everything runs with your own API keys; save your provider
+            key and Meko key in the encrypted key vault under one password and unlock them in the
+            Reader or here in Lab.
           </p>
         </div>
 

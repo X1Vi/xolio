@@ -14,6 +14,12 @@ export interface LabUiState {
   readonly clusterIds: readonly string[];
   /** Previous saved chats to include as context for future questions. */
   readonly contextChatIds: readonly string[];
+  /**
+   * Clusters whose recent chats are remembered as context automatically.
+   * `null` follows `clusterIds` (the retrieval focus clusters); an array
+   * (including an empty one) overrides it.
+   */
+  readonly contextClusterIds: readonly string[] | null;
   /** Whether new questions should use the provider's online search tool. */
   readonly webSearch: boolean;
 }
@@ -101,6 +107,11 @@ export function loadLabUiState(): LabUiState {
           (id): id is string => typeof id === "string",
         )
       : [],
+    contextClusterIds: Array.isArray(raw["contextClusterIds"])
+      ? raw["contextClusterIds"].filter(
+          (id): id is string => typeof id === "string",
+        )
+      : null,
     webSearch: raw["webSearch"] === true,
   };
 }

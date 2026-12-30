@@ -185,6 +185,32 @@ export const Info = createIcon(
     <path d="M12 11v5M12 8h.01" />
   </>,
 );
+export const Eye = createIcon(
+  <>
+    <path d="M2.1 12.3a1 1 0 0 1 0-.6C3.6 8 7.5 5 12 5s8.4 3 9.9 6.7a1 1 0 0 1 0 .6C20.4 16 16.5 19 12 19s-8.4-3-9.9-6.7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </>,
+);
+export const EyeOff = createIcon(
+  <>
+    <path d="M10.7 5.1A10.9 10.9 0 0 1 12 5c4.5 0 8.4 3 9.9 6.7a1 1 0 0 1 0 .6 13.2 13.2 0 0 1-1.9 3.2" />
+    <path d="M14.1 14.1a3 3 0 1 1-4.2-4.2" />
+    <path d="M9.9 4.2A10.7 10.7 0 0 0 2.1 11.7a1 1 0 0 0 0 .6 13 13 0 0 0 3 4.4" />
+    <path d="m2 2 20 20" />
+  </>,
+);
+export const Lock = createIcon(
+  <>
+    <rect x="3" y="11" width="18" height="11" rx="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </>,
+);
+export const Unlock = createIcon(
+  <>
+    <rect x="3" y="11" width="18" height="11" rx="2" />
+    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+  </>,
+);
 export const KeyRound = createIcon(
   <>
     <circle cx="7.5" cy="15.5" r="4.5" />

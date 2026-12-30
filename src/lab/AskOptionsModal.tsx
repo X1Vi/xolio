@@ -4,7 +4,7 @@ import { Check, History, Layers3, Search, SlidersHorizontal, Sparkles, X } from 
 import type { AgentMode } from "../context/agents";
 import type { ChatRecord } from "../context/desktopStore";
 import type { Cluster, EngineKind } from "../context/types";
-import { existingContextChatIds } from "./chatContext";
+import { CLUSTER_CONTEXT_CHAT_LIMIT, existingContextChatIds } from "./chatContext";
 import { formatDate } from "./format";
 
 const MODE_OPTIONS: readonly {
@@ -56,6 +56,14 @@ interface AskOptionsModalProps {
   readonly contextChatIds: readonly string[];
   readonly onToggleContextChat: (chatId: string) => void;
   readonly onClearContextChats: () => void;
+  /** Explicit context clusters, or `null` to follow the focus clusters. */
+  readonly contextClusterIds: readonly string[] | null;
+  /** Chats automatically remembered from the effective context clusters. */
+  readonly autoContextChatIds: readonly string[];
+  readonly onFollowFocusClustersForContext: () => void;
+  readonly onChooseContextClusters: () => void;
+  readonly onToggleContextCluster: (clusterId: string) => void;
+  readonly onClearContextClusters: () => void;
   readonly running: boolean;
   readonly onClose: () => void;
 }
@@ -78,6 +86,12 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
     contextChatIds,
     onToggleContextChat,
     onClearContextChats,
+    contextClusterIds,
+    autoContextChatIds,
+    onFollowFocusClustersForContext,
+    onChooseContextClusters,
+    onToggleContextCluster,
+    onClearContextClusters,
     running,
     onClose,
   } = props;
@@ -95,6 +109,11 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
     const ids = existingContextChatIds(contextChatIds, [...chats]);
     return new Set(ids);
   }, [chats, contextChatIds]);
+  const autoContextIds = useMemo(
+    () => new Set(existingContextChatIds(autoContextChatIds, [...chats])),
+    [autoContextChatIds, chats],
+  );
+  const includedContextCount = new Set([...autoContextIds, ...selectedContextIds]).size;
 
   const normalizedChatSearch = chatSearch.trim().toLowerCase();
   const visibleChats = useMemo(
@@ -108,6 +127,15 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
   const selectedClusters = useMemo(
     () => clusters.filter((cluster) => selectedClusterIds.includes(cluster.id)),
     [clusters, selectedClusterIds],
+  );
+  const contextUsesFocusClusters = contextClusterIds === null;
+  const effectiveContextClusterIds = useMemo(
+    () => contextClusterIds ?? selectedClusterIds,
+    [contextClusterIds, selectedClusterIds],
+  );
+  const effectiveContextClusters = useMemo(
+    () => clusters.filter((cluster) => effectiveContextClusterIds.includes(cluster.id)),
+    [clusters, effectiveContextClusterIds],
   );
   const selectedClusterSourceCount = useMemo(
     () => new Set(selectedClusters.flatMap((cluster) => cluster.sourceIds)).size,
@@ -386,12 +414,105 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                     <History size={14} aria-hidden /> Previous chat context
                   </span>
                   <span className="lab-muted lab-small">
-                    {selectedContextIds.size === 0
+                    {includedContextCount === 0
                       ? "Open thread only"
-                      : `${selectedContextIds.size} chat${
-                          selectedContextIds.size === 1 ? "" : "s"
-                        } included`}
+                      : `${includedContextCount} chat${
+                          includedContextCount === 1 ? "" : "s"
+                        } included${
+                          autoContextIds.size > 0 ? ` · ${autoContextIds.size} auto` : ""
+                        }`}
                   </span>
+                </div>
+                <div className="lab-context-clusters">
+                  <div className="lab-options-subhead">
+                    <span className="lab-options-subtitle">
+                      <Layers3 size={13} aria-hidden /> Context clusters
+                    </span>
+                    <span className="lab-muted lab-small">
+                      {contextUsesFocusClusters
+                        ? selectedClusters.length === 0
+                          ? "Following focus clusters"
+                          : `Same as focus: ${selectedClusters.map((cluster) => cluster.name).join(", ")}`
+                        : effectiveContextClusters.length === 0
+                          ? "Automatic context off"
+                          : `Custom: ${effectiveContextClusters.map((cluster) => cluster.name).join(", ")}`}
+                    </span>
+                  </div>
+                  <label className="lab-options-check">
+                    <input
+                      type="checkbox"
+                      checked={contextUsesFocusClusters}
+                      disabled={running}
+                      onChange={(event) => {
+                        if (event.target.checked) onFollowFocusClustersForContext();
+                        else onChooseContextClusters();
+                      }}
+                    />
+                    <span>Use the same clusters as focus clusters</span>
+                  </label>
+                  {!contextUsesFocusClusters && (
+                    <>
+                      <p className="lab-muted lab-small lab-options-hint">
+                        Pick different clusters for chat context. The last{" "}
+                        {CLUSTER_CONTEXT_CHAT_LIMIT} chats from these clusters are carried into each
+                        question.
+                      </p>
+                      {clusters.length === 0 ? (
+                        <p className="lab-muted lab-small">
+                          No clusters yet. Create them in Sources, then choose them here.
+                        </p>
+                      ) : (
+                        <div
+                          className="lab-options-context-cluster-list"
+                          role="group"
+                          aria-label="Clusters to use for chat context"
+                        >
+                          {clusters.map((cluster) => {
+                            const selected = effectiveContextClusterIds.includes(cluster.id);
+                            return (
+                              <button
+                                key={cluster.id}
+                                type="button"
+                                className={`lab-options-cluster ${selected ? "is-active" : ""}`}
+                                aria-pressed={selected}
+                                disabled={running}
+                                title={cluster.description || `${cluster.name} cluster`}
+                                onClick={() => {
+                                  onToggleContextCluster(cluster.id);
+                                }}
+                              >
+                                <span className="lab-options-cluster-mark" aria-hidden>
+                                  {selected ? <Check size={12} /> : null}
+                                </span>
+                                <span className="lab-options-cluster-copy">
+                                  <span className="lab-options-cluster-name">{cluster.name}</span>
+                                </span>
+                                <span className="lab-cluster-count">
+                                  {cluster.sourceIds.length} file
+                                  {cluster.sourceIds.length === 1 ? "" : "s"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {effectiveContextClusterIds.length > 0 && (
+                        <button
+                          type="button"
+                          className="lab-link-btn lab-options-clear"
+                          disabled={running}
+                          onClick={onClearContextClusters}
+                        >
+                          Turn off cluster context
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <p className="lab-muted lab-small lab-options-hint">
+                    {effectiveContextClusters.length === 0
+                      ? "No automatic cluster context. Pick focus clusters or choose context clusters to remember the last 5 chats from those clusters."
+                      : `Automatically remembers the last ${CLUSTER_CONTEXT_CHAT_LIMIT} chats from ${effectiveContextClusters.map((cluster) => cluster.name).join(", ")}.`}
+                  </p>
                 </div>
                 {chats.length === 0 ? (
                   <div className="lab-options-empty">
@@ -436,7 +557,8 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                         </p>
                       ) : (
                         visibleChats.map((chat) => {
-                          const selected = selectedContextIds.has(chat.id);
+                          const auto = autoContextIds.has(chat.id);
+                          const selected = auto || selectedContextIds.has(chat.id);
                           return (
                             <label
                               key={chat.id}
@@ -445,7 +567,7 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                               <input
                                 type="checkbox"
                                 checked={selected}
-                                disabled={running}
+                                disabled={running || auto}
                                 onChange={() => {
                                   onToggleContextChat(chat.id);
                                 }}
@@ -455,6 +577,7 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                                 <span className="lab-context-chat-meta">
                                   {formatDate(chat.createdAt)} ·{" "}
                                   {chat.engine === "native" ? "Native" : "Meko"}
+                                  {auto ? " · auto context (same clusters)" : ""}
                                   {chat.id === activeChatId
                                     ? " · current thread (already included)"
                                     : ""}
@@ -472,7 +595,7 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                         disabled={running}
                         onClick={onClearContextChats}
                       >
-                        Clear selected chats
+                        {autoContextIds.size > 0 ? "Clear manual chat picks" : "Clear selected chats"}
                       </button>
                     )}
                   </>
@@ -489,6 +612,14 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
             {selectedClusters.length === 0
               ? "All active sources"
               : `${selectedClusters.length} cluster${selectedClusters.length === 1 ? "" : "s"}`}
+            {!contextUsesFocusClusters && (
+              <>
+                {" · context "}
+                {effectiveContextClusters.length === 0
+                  ? "off"
+                  : effectiveContextClusters.map((cluster) => cluster.name).join(", ")}
+              </>
+            )}
           </span>
           <button
             type="button"

@@ -34,6 +34,11 @@ export interface VaultPayload {
   readonly apiKey: string;
   readonly providerId: ProviderId;
   readonly baseUrl: string;
+  /**
+   * Optional Meko API key stored in the same vault under the same password.
+   * Legacy vaults stored before this field existed decrypt with an empty value.
+   */
+  readonly mekoApiKey: string;
 }
 
 function toBase64(value: Uint8Array<ArrayBuffer>): string {
@@ -64,14 +69,21 @@ function isEnvelope(value: unknown): value is VaultEnvelope {
   );
 }
 
-function isPayload(value: unknown): value is VaultPayload {
-  if (typeof value !== "object" || value === null) return false;
+function parsePayload(value: unknown): VaultPayload | null {
+  if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  return (
-    typeof record["apiKey"] === "string" &&
-    typeof record["providerId"] === "string" &&
-    typeof record["baseUrl"] === "string"
-  );
+  const apiKey = record["apiKey"];
+  const providerId = record["providerId"];
+  const baseUrl = record["baseUrl"];
+  const meko = record["mekoApiKey"];
+  if (typeof apiKey !== "string" || typeof providerId !== "string" || typeof baseUrl !== "string") {
+    return null;
+  }
+  if (meko !== undefined && typeof meko !== "string") return null;
+  const mekoApiKey = meko ?? "";
+  // Allow a Meko-only vault, but never store an empty vault.
+  if (apiKey.trim() === "" && mekoApiKey.trim() === "") return null;
+  return { apiKey, providerId: providerId as ProviderId, baseUrl, mekoApiKey };
 }
 
 async function deriveVaultKey(
@@ -100,14 +112,20 @@ async function deriveVaultKey(
   );
 }
 
-export async function encryptVault(config: AiConfig, passphrase: string): Promise<string> {
+export async function encryptVault(
+  config: AiConfig,
+  passphrase: string,
+  mekoApiKey = "",
+): Promise<string> {
   const subtle = requireVaultCrypto();
   if (passphrase.length < MIN_VAULT_PASSPHRASE_LENGTH) {
     throw new Error(
       `Use at least ${String(MIN_VAULT_PASSPHRASE_LENGTH)} characters for the vault password.`,
     );
   }
-  if (config.apiKey.trim() === "") {
+  const apiKey = config.apiKey.trim();
+  const mekoKey = mekoApiKey.trim();
+  if (apiKey === "" && mekoKey === "") {
     throw new Error("Enter an API key before saving it securely.");
   }
 
@@ -116,9 +134,10 @@ export async function encryptVault(config: AiConfig, passphrase: string): Promis
   const key = await deriveVaultKey(passphrase, salt);
   const plaintext = new TextEncoder().encode(
     JSON.stringify({
-      apiKey: config.apiKey,
+      apiKey,
       providerId: config.providerId,
       baseUrl: config.baseUrl,
+      mekoApiKey: mekoKey,
     } satisfies VaultPayload),
   );
   const ciphertext = await subtle.encrypt(
@@ -153,8 +172,8 @@ export async function decryptVault(
       key,
       fromBase64(envelope.ciphertext),
     );
-    const payload = JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
-    if (!isPayload(payload) || payload.apiKey.trim() === "") throw new Error("Invalid vault");
+    const payload = parsePayload(JSON.parse(new TextDecoder().decode(plaintext)) as unknown);
+    if (payload === null) throw new Error("Invalid vault");
     return payload;
   } catch (cause) {
     if (cause instanceof Error && cause.message.includes("requires HTTPS")) throw cause;

@@ -48,7 +48,12 @@ import { supportsWebSearch } from "../ai/providers";
 import { validateConfig } from "../ai/settings";
 import { MarkdownText } from "../components/MarkdownText";
 import { AskOptionsModal } from "./AskOptionsModal";
-import { buildRunHistory, existingContextChatIds, historyFromChat } from "./chatContext";
+import {
+  buildRunHistory,
+  existingContextChatIds,
+  historyFromChat,
+  resolveContextChats,
+} from "./chatContext";
 import { CitationEvidenceModal } from "./CitationEvidenceModal";
 import { citedPassageList, linkCitationsInMarkdown, parseCitationHref } from "./citations";
 import { downloadText, formatDate, formatMs, isAbortError } from "./format";
@@ -165,6 +170,9 @@ export function AskPanel(props: LabPanelProps) {
     initialUi.clusterIds,
   );
   const [contextChatIds, setContextChatIds] = useState<readonly string[]>(initialUi.contextChatIds);
+  const [contextClusterOverride, setContextClusterOverrideState] = useState<
+    readonly string[] | null
+  >(initialUi.contextClusterIds);
   const [webSearch, setWebSearch] = useState(initialUi.webSearch);
   const [running, setRunning] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
@@ -213,6 +221,24 @@ export function AskPanel(props: LabPanelProps) {
   const startersDisabled = running || planning || !configReady;
   const sourceCount = summaries.length;
   const webSearchAvailable = supportsWebSearch(aiForRequests);
+  const contextResolution = useMemo(
+    () =>
+      resolveContextChats({
+        chats,
+        activeChatId: activeChat?.id ?? null,
+        manualChatIds: contextChatIds,
+        focusClusterIds: selectedClusterIds,
+        contextClusterOverride,
+      }),
+    [activeChat?.id, chats, contextChatIds, contextClusterOverride, selectedClusterIds],
+  );
+  const autoContextChats = contextResolution.autoChats;
+  const autoContextChatIds = useMemo(
+    () => autoContextChats.map((chat) => chat.id),
+    [autoContextChats],
+  );
+  const autoContextChatSet = new Set(autoContextChatIds);
+  const effectiveContextChats = contextResolution.chats;
   const selectedContextChats = existingContextChatIds(contextChatIds, chats)
     .map((id) => chats.find((chat) => chat.id === id))
     .filter((chat): chat is ChatRecord => chat !== undefined);
@@ -349,6 +375,40 @@ export function AskPanel(props: LabPanelProps) {
     saveLabUiState({ contextChatIds: [] });
   }, []);
 
+  const setContextClusterOverride = useCallback(
+    (next: readonly string[] | null): void => {
+      setContextClusterOverrideState(next);
+      saveLabUiState({ contextClusterIds: next });
+    },
+    [],
+  );
+
+  const followFocusClustersForContext = useCallback((): void => {
+    setContextClusterOverride(null);
+  }, [setContextClusterOverride]);
+
+  const chooseContextClusters = useCallback((): void => {
+    setContextClusterOverride([...selectedClusterIds]);
+  }, [selectedClusterIds, setContextClusterOverride]);
+
+  const toggleContextCluster = useCallback(
+    (clusterId: string): void => {
+      setContextClusterOverrideState((previous) => {
+        const base = previous ?? selectedClusterIds;
+        const next = base.includes(clusterId)
+          ? base.filter((id) => id !== clusterId)
+          : [...base, clusterId];
+        saveLabUiState({ contextClusterIds: next });
+        return next;
+      });
+    },
+    [selectedClusterIds],
+  );
+
+  const clearContextClusters = useCallback((): void => {
+    setContextClusterOverride([]);
+  }, [setContextClusterOverride]);
+
   const openSavedChat = useCallback(
     (chat: ChatRecord): void => {
       historyRef.current = historyFromChat(chat);
@@ -402,6 +462,16 @@ export function AskPanel(props: LabPanelProps) {
         );
         return;
       }
+      const contextForRun = resolveContextChats({
+        chats,
+        activeChatId: activeChat?.id ?? null,
+        manualChatIds: contextChatIds,
+        focusClusterIds: selectedClusterIds,
+        contextClusterOverride,
+      });
+      const contextChats = contextForRun.chats.filter((chat) => chat.id !== activeChat?.id);
+      const threadHistory = historyRef.current.slice(-6);
+      const runHistory = buildRunHistory({ contextChats, threadHistory });
       const runMode = modeOverride ?? mode;
       if (runMode === "deep" && researchPlan === undefined) {
         setPlanning(true);
@@ -411,7 +481,7 @@ export function AskPanel(props: LabPanelProps) {
         try {
           const plan = await draftResearchPlan({
             question: asked,
-            history: historyRef.current.slice(-6),
+            history: runHistory,
             aiConfig: aiForRequests,
             engineKind,
           });
@@ -436,12 +506,6 @@ export function AskPanel(props: LabPanelProps) {
         );
         if (!confirmed) return;
       }
-      const threadHistory = historyRef.current.slice(-6);
-      const selectedForRun = existingContextChatIds(contextChatIds, chats)
-        .map((id) => chats.find((chat) => chat.id === id))
-        .filter((chat): chat is ChatRecord => chat !== undefined);
-      const contextChats = selectedForRun.filter((chat) => chat.id !== activeChat?.id);
-      const runHistory = buildRunHistory({ contextChats, threadHistory });
       setQuestion("");
       setPendingQuestion(asked);
       setStreamingAnswer("");
@@ -561,8 +625,11 @@ export function AskPanel(props: LabPanelProps) {
           clusterIds: runClusters.map((cluster) => cluster.id),
           webSearch: webSearch && webSearchAvailable,
           ...(threadHistory.length > 0 ? { history: threadHistory } : {}),
-          ...(selectedForRun.length > 0
-            ? { contextChatIds: selectedForRun.map((chat) => chat.id) }
+          ...(contextForRun.chats.length > 0
+            ? { contextChatIds: contextForRun.chats.map((chat) => chat.id) }
+            : {}),
+          ...(contextForRun.contextClusterIds.length > 0
+            ? { contextClusterIds: contextForRun.contextClusterIds }
             : {}),
         };
         const nextHistory: ChatTurn[] = [
@@ -609,6 +676,7 @@ export function AskPanel(props: LabPanelProps) {
       clusters,
       configIssue,
       contextChatIds,
+      contextClusterOverride,
       contextConfig,
       desktop.connected,
       engineKind,
@@ -969,7 +1037,11 @@ export function AskPanel(props: LabPanelProps) {
                   <span className="lab-chat-history-title">{chat.question}</span>
                   <span className="lab-chat-history-meta">
                     {formatDate(chat.createdAt)} · {chat.engine === "native" ? "Native" : "Meko"}
-                    {selectedContextChatSet.has(chat.id) ? " · in context" : ""}
+                    {autoContextChatSet.has(chat.id)
+                      ? " · auto context"
+                      : selectedContextChatSet.has(chat.id)
+                        ? " · in context"
+                        : ""}
                   </span>
                 </button>
               ))
@@ -1039,10 +1111,11 @@ export function AskPanel(props: LabPanelProps) {
                     <Search size={12} /> Web search
                   </span>
                 )}
-                {selectedContextChats.length > 0 && (
+                {effectiveContextChats.length > 0 && (
                   <span className="lab-chip lab-chip-context">
-                    <History size={12} /> {selectedContextChats.length} previous chat
-                    {selectedContextChats.length === 1 ? "" : "s"} as context
+                    <History size={12} /> {effectiveContextChats.length} previous chat
+                    {effectiveContextChats.length === 1 ? "" : "s"} as context
+                    {autoContextChats.length > 0 ? ` (${autoContextChats.length} auto)` : ""}
                   </span>
                 )}
               </div>
@@ -1726,6 +1799,19 @@ export function AskPanel(props: LabPanelProps) {
                     ))}
                 </div>
               )}
+              {(activeChat.contextClusterIds?.length ?? 0) > 0 && (
+                <div className="lab-note-row">
+                  <span className="lab-badge">Context clusters</span>
+                  {activeChat.contextClusterIds
+                    ?.map((id) => clusters.find((cluster) => cluster.id === id))
+                    .filter((cluster): cluster is NonNullable<typeof cluster> => cluster !== undefined)
+                    .map((cluster) => (
+                      <span key={cluster.id} className="lab-chip">
+                        {cluster.name}
+                      </span>
+                    ))}
+                </div>
+              )}
               {(activeChat.contextChatIds?.length ?? 0) > 0 && (
                 <section className="lab-detail-section">
                   <h3>Previous chats used as context ({activeChat.contextChatIds?.length ?? 0})</h3>
@@ -1915,6 +2001,12 @@ export function AskPanel(props: LabPanelProps) {
           contextChatIds={contextChatIds}
           onToggleContextChat={toggleContextChat}
           onClearContextChats={clearContextChats}
+          contextClusterIds={contextClusterOverride}
+          autoContextChatIds={autoContextChatIds}
+          onFollowFocusClustersForContext={followFocusClustersForContext}
+          onChooseContextClusters={chooseContextClusters}
+          onToggleContextCluster={toggleContextCluster}
+          onClearContextClusters={clearContextClusters}
           running={running}
           onClose={() => {
             setOptionsOpen(false);

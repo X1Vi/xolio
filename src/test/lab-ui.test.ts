@@ -99,6 +99,7 @@ describe("Lab UI helpers", () => {
       lastTab: "ask",
       clusterIds: ["cluster-1"],
       contextChatIds: ["chat-1", "chat-2"],
+      contextClusterIds: ["cluster-2"],
       webSearch: true,
     });
     const loaded = loadLabUiState();
@@ -110,7 +111,19 @@ describe("Lab UI helpers", () => {
     expect(loaded.lastTab).toBe("ask");
     expect(loaded.clusterIds).toEqual(["cluster-1"]);
     expect(loaded.contextChatIds).toEqual(["chat-1", "chat-2"]);
+    expect(loaded.contextClusterIds).toEqual(["cluster-2"]);
     expect(loaded.webSearch).toBe(true);
+    window.localStorage.clear();
+  });
+
+  it("defaults contextClusterIds to null (follow focus clusters) and preserves an explicit empty list", () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    expect(loadLabUiState().contextClusterIds).toBeNull();
+    saveLabUiState({ contextClusterIds: [] });
+    expect(loadLabUiState().contextClusterIds).toEqual([]);
+    saveLabUiState({ contextClusterIds: null });
+    expect(loadLabUiState().contextClusterIds).toBeNull();
     window.localStorage.clear();
   });
 

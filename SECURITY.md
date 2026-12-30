@@ -6,14 +6,18 @@ or endpoint. Never publish a shared API key in this frontend or in a `VITE_*`
 environment variable; bundled frontend values are public.
 
 API credentials are held in memory for the current page session by default. **Save
-key securely** stores only an AES-256-GCM encrypted vault in localStorage. The
-encryption key is derived from a user-supplied vault password with
-PBKDF2-HMAC-SHA-256, a random 16-byte salt, and 600,000 iterations. Each encryption
-uses a random 12-byte IV. The derived key, the vault password, and the plaintext API
-key are never persisted: after reopening Xolio, unlock the vault with the password for
-that browser session. Encrypted storage requires a secure context such as HTTPS or
-localhost. Legacy plaintext saved keys and passphrases are removed from storage on
-load and are not restored.
+key securely** (Reader AI settings) and **Save keys to vault** (Lab → Settings) store
+only an AES-256-GCM encrypted vault in localStorage. One password can protect the AI
+provider API key and the Meko API key together; legacy provider-only vaults still
+unlock with an empty Meko key. The encryption key is derived from a user-supplied vault
+password with PBKDF2-HMAC-SHA-256, a random 16-byte salt, and 600,000 iterations. Each
+encryption uses a random 12-byte IV. The derived key, the vault password, and the
+plaintext API keys are never persisted: after reopening Xolio, unlock the vault with
+the password for that browser session from either the Reader or Lab. Unlocking applies
+the saved provider identity and base URL, so a vault saved for DeepSeek works even if
+the current provider preference changed while it was locked. Encrypted storage requires
+a secure context such as HTTPS or localhost. Legacy plaintext saved keys and passphrases
+are removed from storage on load and are not restored.
 
 The encrypted vault protects a locked key copied from browser storage, but it does
 not protect a key after unlock from same-origin malicious script, an XSS
@@ -23,9 +27,10 @@ shared devices. **Lock now** clears the in-memory key; **Forget saved key** and
 **Clear AI settings** remove the encrypted vault and saved preferences. A forgotten
 vault password cannot be recovered; reset the vault and enter the provider key again.
 
-Lab and Meko provider/Meko API key overrides are kept in tab-scoped sessionStorage
-(never localStorage), and Lab preferences store only non-secret provider/model/endpoint
-fields. Lab chats, source text, clusters, and traces may be written to the plain
+Lab key overrides, vault-loaded Lab keys, and Meko keys are kept in tab-scoped
+sessionStorage (never localStorage), and Lab preferences store only non-secret
+provider/model/endpoint fields. Locking or forgetting the vault in Lab clears the
+vault-loaded keys from the tab. Lab chats, source text, clusters, and traces may be written to the plain
 `xolio-lab.json` snapshot you explicitly choose in a Desktop folder; API keys are
 never included, so treat that folder like any other document backup. Same-origin
 checks protect the link-fetch and OpenCode proxy routes, and the link fetcher blocks

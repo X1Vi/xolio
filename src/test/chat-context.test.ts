@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import { mergeChatRecords, type ChatRecord } from "../context/desktopStore";
 import { formatHistory } from "../context/format";
 import {
+  CLUSTER_CONTEXT_CHAT_LIMIT,
   buildRunHistory,
   existingContextChatIds,
   historyFromChat,
+  recentClusterContextChats,
+  resolveContextChats,
+  resolveContextClusterIds,
 } from "../lab/chatContext";
 
 function makeChat(
@@ -107,6 +111,88 @@ describe("Previous chat context", () => {
     const chat = makeChat("a", "Q", "A", 1);
     expect(existingContextChatIds(["missing", "a", "a"], [chat])).toEqual([
       "a",
+    ]);
+  });
+});
+
+
+describe("Same-cluster automatic chat context", () => {
+  it("picks the latest five chats from the same cluster, oldest first", () => {
+    const strategyChats = Array.from({ length: 7 }, (_, index) =>
+      makeChat(`s${index + 1}`, `Strategy ${index + 1}?`, `Answer ${index + 1}.`, index + 1, {
+        clusterIds: ["strategy"],
+      }),
+    );
+    const other = makeChat("other", "Other?", "Other answer.", 100, {
+      clusterIds: ["finance"],
+    });
+    const picked = recentClusterContextChats({
+      chats: [...strategyChats, other],
+      clusterIds: ["strategy"],
+    });
+    expect(CLUSTER_CONTEXT_CHAT_LIMIT).toBe(5);
+    expect(picked.map((chat) => chat.id)).toEqual(["s3", "s4", "s5", "s6", "s7"]);
+  });
+
+  it("matches chats that share any selected cluster and skips the open thread", () => {
+    const a = makeChat("a", "A?", "A.", 1, { clusterIds: ["strategy"] });
+    const b = makeChat("b", "B?", "B.", 2, { clusterIds: ["finance"] });
+    const both = makeChat("both", "Both?", "Both.", 3, { clusterIds: ["strategy", "finance"] });
+    const active = makeChat("active", "Current?", "Current.", 4, { clusterIds: ["strategy"] });
+    const picked = recentClusterContextChats({
+      chats: [a, b, both, active],
+      clusterIds: ["strategy", "finance"],
+      activeChatId: "active",
+    });
+    expect(picked.map((chat) => chat.id)).toEqual(["a", "b", "both"]);
+  });
+
+  it("returns no automatic context when no clusters are scoped", () => {
+    const chat = makeChat("a", "A?", "A.", 1, { clusterIds: ["strategy"] });
+    expect(recentClusterContextChats({ chats: [chat], clusterIds: [] })).toEqual([]);
+  });
+
+  it("follows focus clusters by default and supports an explicit context cluster override", () => {
+    expect(resolveContextClusterIds(["strategy"], null)).toEqual(["strategy"]);
+    expect(resolveContextClusterIds(["strategy"], ["finance"])).toEqual(["finance"]);
+    expect(resolveContextClusterIds(["strategy"], [])).toEqual([]);
+    expect(resolveContextClusterIds(["strategy", "strategy"], null)).toEqual(["strategy"]);
+  });
+
+  it("combines auto same-cluster chats with manual extras without duplicates", () => {
+    const auto1 = makeChat("a1", "Strategy 1?", "S1.", 1, { clusterIds: ["strategy"] });
+    const auto2 = makeChat("a2", "Strategy 2?", "S2.", 2, { clusterIds: ["strategy"] });
+    const extra = makeChat("x", "Finance?", "F.", 3, { clusterIds: ["finance"] });
+    const active = makeChat("active", "Now?", "Now.", 4, { clusterIds: ["strategy"] });
+    const resolved = resolveContextChats({
+      chats: [auto1, auto2, extra, active],
+      activeChatId: "active",
+      manualChatIds: ["a1", "x", "active", "missing"],
+      focusClusterIds: ["strategy"],
+      contextClusterOverride: null,
+    });
+    expect(resolved.contextClusterIds).toEqual(["strategy"]);
+    expect(resolved.autoChats.map((chat) => chat.id)).toEqual(["a1", "a2"]);
+    expect(resolved.manualChats.map((chat) => chat.id)).toEqual(["x"]);
+    expect(resolved.chats.map((chat) => chat.id)).toEqual(["a1", "a2", "x"]);
+  });
+
+  it("uses different clusters for context than for retrieval focus", () => {
+    const strategy = makeChat("s", "Strategy?", "S.", 1, { clusterIds: ["strategy"] });
+    const finance = makeChat("f", "Finance?", "F.", 2, { clusterIds: ["finance"] });
+    const resolved = resolveContextChats({
+      chats: [strategy, finance],
+      activeChatId: null,
+      manualChatIds: [],
+      focusClusterIds: ["strategy"],
+      contextClusterOverride: ["finance"],
+    });
+    expect(resolved.contextClusterIds).toEqual(["finance"]);
+    expect(resolved.chats.map((chat) => chat.id)).toEqual(["f"]);
+    const history = buildRunHistory({ contextChats: resolved.chats, threadHistory: [] });
+    expect(history).toEqual([
+      { role: "user", content: "Finance?" },
+      { role: "assistant", content: "F." },
     ]);
   });
 });

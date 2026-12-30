@@ -8,6 +8,7 @@ import {
   isVaultCryptoAvailable,
   readStoredVault,
   storeVault,
+  type VaultPayload,
 } from "./vault";
 
 const STORAGE_KEY = "reader-ai-config";
@@ -132,14 +133,21 @@ export function validateConfig(config: AiConfig): string | null {
   return null;
 }
 
+export interface SaveVaultOptions {
+  /** Provider config to encrypt instead of this hook's current config. */
+  readonly config?: AiConfig;
+  /** Optional Meko API key encrypted in the same vault under the same password. */
+  readonly mekoApiKey?: string;
+}
+
 export interface AiConfigState {
   readonly config: AiConfig;
   readonly vaultStatus: "none" | "locked" | "unlocked";
   readonly vaultAvailable: boolean;
   readonly updateConfig: (patch: Partial<AiConfig>) => void;
   readonly resetConfig: () => void;
-  readonly saveToVault: (passphrase: string) => Promise<void>;
-  readonly unlockVault: (passphrase: string) => Promise<void>;
+  readonly saveToVault: (passphrase: string, options?: SaveVaultOptions) => Promise<VaultPayload>;
+  readonly unlockVault: (passphrase: string) => Promise<VaultPayload>;
   readonly lockVault: () => void;
   readonly forgetVault: () => void;
 }
@@ -194,30 +202,51 @@ export function useAiConfig(): AiConfigState {
   }, []);
 
   const saveToVault = useCallback(
-    async (passphrase: string) => {
-      const envelope = await encryptVault(config, passphrase);
+    async (passphrase: string, options?: SaveVaultOptions): Promise<VaultPayload> => {
+      const target = options?.config ?? config;
+      const mekoApiKey = options?.mekoApiKey ?? "";
+      const envelope = await encryptVault(target, passphrase, mekoApiKey);
       storeVault(envelope);
-      setConfig((current) => ({ ...current, remember: true }));
+      const matches = target.providerId === config.providerId && target.baseUrl === config.baseUrl;
+      const targetKey = target.apiKey.trim();
+      setConfig((current) => ({
+        ...current,
+        apiKey: matches && targetKey !== "" ? targetKey : current.apiKey,
+        remember: true,
+      }));
       setVaultStatus("unlocked");
+      return {
+        apiKey: targetKey,
+        providerId: target.providerId,
+        baseUrl: target.baseUrl,
+        mekoApiKey: mekoApiKey.trim(),
+      };
     },
     [config],
   );
 
-  const unlockVault = useCallback(
-    async (passphrase: string) => {
-      const envelope = readStoredVault();
-      if (envelope === null) throw new Error("No encrypted vault was found on this device.");
-      const payload = await decryptVault(envelope, passphrase);
-      if (payload.providerId !== config.providerId || payload.baseUrl !== config.baseUrl) {
-        throw new Error(
-          "The saved key belongs to different provider settings. Reset the vault and try again.",
-        );
-      }
-      setConfig((current) => ({ ...current, apiKey: payload.apiKey, remember: true }));
-      setVaultStatus("unlocked");
-    },
-    [config.baseUrl, config.providerId],
-  );
+  const unlockVault = useCallback(async (passphrase: string): Promise<VaultPayload> => {
+    const envelope = readStoredVault();
+    if (envelope === null) throw new Error("No encrypted vault was found on this device.");
+    const payload = await decryptVault(envelope, passphrase);
+    if (payload.apiKey.trim() !== "") {
+      // Apply the saved provider identity with its key so unlocking works even
+      // if the current provider settings changed while the vault was locked.
+      setConfig((current) => {
+        const providerChanged = payload.providerId !== current.providerId;
+        return {
+          ...current,
+          providerId: payload.providerId,
+          model: providerChanged ? "" : current.model,
+          baseUrl: payload.baseUrl,
+          apiKey: payload.apiKey,
+          remember: true,
+        };
+      });
+    }
+    setVaultStatus("unlocked");
+    return payload;
+  }, []);
 
   const lockVault = useCallback(() => {
     setConfig((current) => ({ ...current, apiKey: "", remember: true }));

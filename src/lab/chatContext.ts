@@ -66,3 +66,103 @@ export function existingContextChatIds(
   }
   return kept;
 }
+
+/** How many recent same-cluster chats are carried as automatic context. */
+export const CLUSTER_CONTEXT_CHAT_LIMIT = 5;
+
+/**
+ * Resolve the clusters whose recent chats should be remembered as context.
+ * `null` follows the retrieval focus clusters; an explicit array (including
+ * an empty one) overrides them.
+ */
+export function resolveContextClusterIds(
+  focusClusterIds: readonly string[],
+  contextClusterOverride: readonly string[] | null,
+): readonly string[] {
+  const source = contextClusterOverride ?? focusClusterIds;
+  return [...new Set(source)];
+}
+
+export interface RecentClusterContextInput {
+  /** Saved chats to pick from. */
+  readonly chats: readonly ChatRecord[];
+  /** Cluster ids whose recent chats should be included. */
+  readonly clusterIds: readonly string[];
+  /** Open chat, which is already carried by the live thread. */
+  readonly activeChatId?: string | null;
+  readonly limit?: number;
+}
+
+/**
+ * Pick the most recent saved chats that belong to at least one of the same
+ * clusters, returned oldest first so they prepend cleanly to the open thread.
+ */
+export function recentClusterContextChats(
+  input: RecentClusterContextInput,
+): readonly ChatRecord[] {
+  const scope = new Set(input.clusterIds);
+  if (scope.size === 0) return [];
+  const limit = input.limit ?? CLUSTER_CONTEXT_CHAT_LIMIT;
+  if (limit <= 0) return [];
+  const matching = input.chats.filter((chat) => {
+    if (input.activeChatId !== undefined && chat.id === input.activeChatId) return false;
+    const ids = chat.clusterIds ?? [];
+    return ids.some((clusterId) => scope.has(clusterId));
+  });
+  return [...matching]
+    .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+    .slice(0, limit)
+    .reverse();
+}
+
+export interface ResolveContextChatsInput {
+  readonly chats: readonly ChatRecord[];
+  readonly activeChatId: string | null;
+  /** Saved chats explicitly picked by the user. */
+  readonly manualChatIds: readonly string[];
+  /** Retrieval focus clusters, used when no context override is set. */
+  readonly focusClusterIds: readonly string[];
+  /** Explicit context cluster selection, or `null` to follow the focus clusters. */
+  readonly contextClusterOverride: readonly string[] | null;
+  readonly limit?: number;
+}
+
+export interface ResolvedContextChats {
+  /** Effective clusters whose recent chats are remembered automatically. */
+  readonly contextClusterIds: readonly string[];
+  /** Recent same-cluster chats picked automatically, oldest first. */
+  readonly autoChats: readonly ChatRecord[];
+  /** Manually picked chats not already in the auto context, oldest first. */
+  readonly manualChats: readonly ChatRecord[];
+  /** Auto + manual chats, de-duplicated and oldest first. */
+  readonly chats: readonly ChatRecord[];
+}
+
+/**
+ * Combine automatic same-cluster chat memory with manual extra chat picks,
+ * excluding the open thread (which is appended separately).
+ */
+export function resolveContextChats(input: ResolveContextChatsInput): ResolvedContextChats {
+  const contextClusterIds = resolveContextClusterIds(
+    input.focusClusterIds,
+    input.contextClusterOverride,
+  );
+  const autoChats = recentClusterContextChats({
+    chats: input.chats,
+    clusterIds: contextClusterIds,
+    activeChatId: input.activeChatId,
+    ...(input.limit !== undefined ? { limit: input.limit } : {}),
+  });
+  const autoIds = new Set(autoChats.map((chat) => chat.id));
+  const manualChats = existingContextChatIds(input.manualChatIds, input.chats)
+    .map((id) => input.chats.find((chat) => chat.id === id))
+    .filter(
+      (chat): chat is ChatRecord =>
+        chat !== undefined &&
+        chat.id !== input.activeChatId &&
+        !autoIds.has(chat.id),
+    )
+    .sort((a, b) => a.createdAt - b.createdAt);
+  const chats = [...autoChats, ...manualChats].sort((a, b) => a.createdAt - b.createdAt);
+  return { contextClusterIds, autoChats, manualChats, chats };
+}

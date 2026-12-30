@@ -7,6 +7,7 @@ import type {
   RetrievedPassage,
 } from "../context/types";
 import type { AiConfigState } from "../ai/settings";
+import type { VaultPayload } from "../ai/vault";
 import type { Book } from "../lib/books";
 import type { ReaderDisplaySettings } from "../lib/display";
 import type { Theme } from "../hooks/useTheme";
@@ -14,8 +15,27 @@ import type { Theme } from "../hooks/useTheme";
 export type LabTab = "sources" | "ask" | "eval" | "settings";
 export type NoticeTone = "info" | "error" | "success";
 
+export interface LabVaultControls {
+  readonly status: "none" | "locked" | "unlocked";
+  readonly available: boolean;
+  /** Decrypt the vault and load its provider key and Meko key into this tab. */
+  readonly unlock: (passphrase: string) => Promise<VaultPayload>;
+  /** Encrypt the current provider key and Meko key in a new vault with this password. */
+  readonly save: (passphrase: string) => Promise<VaultPayload>;
+  /**
+   * Re-encrypt the current keys with the existing vault password. Pass the
+   * password when it is not already cached from an unlock in this tab.
+   */
+  readonly update: (passphrase?: string) => Promise<VaultPayload>;
+  /** Lock the vault and clear vault-loaded keys from this tab. */
+  readonly lock: () => void;
+  /** Delete the saved vault and clear vault-loaded keys from this tab. */
+  readonly forget: () => void;
+}
+
 export interface LabPanelProps {
   readonly ai: AiConfigState;
+  readonly vault: LabVaultControls;
   readonly contextConfig: ContextConfig;
   readonly summaries: readonly IndexSummary[];
   readonly clusters: readonly Cluster[];
