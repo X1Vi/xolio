@@ -68,7 +68,7 @@ export function existingContextChatIds(
 }
 
 /** How many recent same-cluster chats are carried as automatic context. */
-export const CLUSTER_CONTEXT_CHAT_LIMIT = 5;
+export const CLUSTER_CONTEXT_CHAT_LIMIT = 10;
 
 /**
  * Resolve the clusters whose recent chats should be remembered as context.

@@ -510,7 +510,7 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                   )}
                   <p className="lab-muted lab-small lab-options-hint">
                     {effectiveContextClusters.length === 0
-                      ? "No automatic cluster context. Pick focus clusters or choose context clusters to remember the last 5 chats from those clusters."
+                      ? "No automatic cluster context. Pick focus clusters or choose context clusters to remember the last 10 chats from those clusters."
                       : `Automatically remembers the last ${CLUSTER_CONTEXT_CHAT_LIMIT} chats from ${effectiveContextClusters.map((cluster) => cluster.name).join(", ")}.`}
                   </p>
                 </div>

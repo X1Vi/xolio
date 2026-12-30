@@ -128,7 +128,7 @@ describe("AskOptionsModal", () => {
     expect(screen.getByText("Custom: Finance")).toBeInTheDocument();
     const contextGroup = screen.getByRole("group", { name: "Clusters to use for chat context" });
     expect(contextGroup).toBeInTheDocument();
-    expect(screen.getByText(/Automatically remembers the last 5 chats from Finance/)).toBeInTheDocument();
+    expect(screen.getByText(/Automatically remembers the last 10 chats from Finance/)).toBeInTheDocument();
     const autoCheckbox = screen.getByRole("checkbox", { name: /What is cash flow\?/ });
     expect(autoCheckbox).toBeChecked();
     expect(autoCheckbox).toBeDisabled();
@@ -146,7 +146,7 @@ describe("AskOptionsModal", () => {
     const props = renderModal({ selectedClusterIds: ["cluster-1"] });
     expect(screen.getByText("Same as focus: Strategy")).toBeInTheDocument();
     expect(
-      screen.getByText(/Automatically remembers the last 5 chats from Strategy/),
+      screen.getByText(/Automatically remembers the last 10 chats from Strategy/),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: /Use the same clusters as focus clusters/ }));
     expect(props.onChooseContextClusters).toHaveBeenCalled();

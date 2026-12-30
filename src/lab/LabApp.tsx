@@ -773,7 +773,7 @@ export function LabApp(props: LabAppProps) {
             <strong>Xolio 2.0 lab</strong> — index whole books and multiple context documents, ask
             cited questions, inspect the evidence behind each answer, and keep a full audit trace.
             Chats stay in this browser and can be saved to <code>xolio-lab.json</code> in a folder
-            you pick on your Desktop. The last 5 chats from your focus clusters are carried as
+            you pick on your Desktop. The last 10 chats from your focus clusters are carried as
             context automatically, and you can choose different clusters for context or add earlier
             chats manually in Options. Everything runs with your own API keys; save your provider
             key and Meko key in the encrypted key vault under one password and unlock them in the

@@ -117,8 +117,8 @@ describe("Previous chat context", () => {
 
 
 describe("Same-cluster automatic chat context", () => {
-  it("picks the latest five chats from the same cluster, oldest first", () => {
-    const strategyChats = Array.from({ length: 7 }, (_, index) =>
+  it("picks the latest ten chats from the same cluster, oldest first", () => {
+    const strategyChats = Array.from({ length: 12 }, (_, index) =>
       makeChat(`s${index + 1}`, `Strategy ${index + 1}?`, `Answer ${index + 1}.`, index + 1, {
         clusterIds: ["strategy"],
       }),
@@ -130,8 +130,19 @@ describe("Same-cluster automatic chat context", () => {
       chats: [...strategyChats, other],
       clusterIds: ["strategy"],
     });
-    expect(CLUSTER_CONTEXT_CHAT_LIMIT).toBe(5);
-    expect(picked.map((chat) => chat.id)).toEqual(["s3", "s4", "s5", "s6", "s7"]);
+    expect(CLUSTER_CONTEXT_CHAT_LIMIT).toBe(10);
+    expect(picked.map((chat) => chat.id)).toEqual([
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8",
+      "s9",
+      "s10",
+      "s11",
+      "s12",
+    ]);
   });
 
   it("matches chats that share any selected cluster and skips the open thread", () => {
