@@ -67,8 +67,21 @@ export function existingContextChatIds(
   return kept;
 }
 
-/** How many recent same-cluster chats are carried as automatic context. */
-export const CLUSTER_CONTEXT_CHAT_LIMIT = 10;
+/** Default number of recent same-cluster chats held as automatic context. */
+export const DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT = 5;
+/** Largest number of recent same-cluster chats the user can hold as context. */
+export const MAX_CLUSTER_CONTEXT_CHAT_LIMIT = 20;
+/** Smallest number of recent same-cluster chats the user can hold as context. */
+export const MIN_CLUSTER_CONTEXT_CHAT_LIMIT = 1;
+
+/** Clamp a stored or edited same-cluster context limit to the supported range. */
+export function clampClusterContextLimit(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT;
+  return Math.min(
+    MAX_CLUSTER_CONTEXT_CHAT_LIMIT,
+    Math.max(MIN_CLUSTER_CONTEXT_CHAT_LIMIT, Math.round(value)),
+  );
+}
 
 /**
  * Resolve the clusters whose recent chats should be remembered as context.
@@ -90,6 +103,7 @@ export interface RecentClusterContextInput {
   readonly clusterIds: readonly string[];
   /** Open chat, which is already carried by the live thread. */
   readonly activeChatId?: string | null;
+  /** Maximum number of chats to hold, clamped to 1..20. */
   readonly limit?: number;
 }
 
@@ -102,8 +116,9 @@ export function recentClusterContextChats(
 ): readonly ChatRecord[] {
   const scope = new Set(input.clusterIds);
   if (scope.size === 0) return [];
-  const limit = input.limit ?? CLUSTER_CONTEXT_CHAT_LIMIT;
-  if (limit <= 0) return [];
+  const requestedLimit = input.limit ?? DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT;
+  if (!Number.isFinite(requestedLimit) || requestedLimit <= 0) return [];
+  const limit = Math.min(Math.round(requestedLimit), MAX_CLUSTER_CONTEXT_CHAT_LIMIT);
   const matching = input.chats.filter((chat) => {
     if (input.activeChatId !== undefined && chat.id === input.activeChatId) return false;
     const ids = chat.clusterIds ?? [];
@@ -124,6 +139,9 @@ export interface ResolveContextChatsInput {
   readonly focusClusterIds: readonly string[];
   /** Explicit context cluster selection, or `null` to follow the focus clusters. */
   readonly contextClusterOverride: readonly string[] | null;
+  /** Whether recent same-cluster chats are held automatically (default true). */
+  readonly holdClusterContext?: boolean;
+  /** How many recent same-cluster chats to hold (default 5, clamped 1..20). */
   readonly limit?: number;
 }
 
@@ -143,16 +161,20 @@ export interface ResolvedContextChats {
  * excluding the open thread (which is appended separately).
  */
 export function resolveContextChats(input: ResolveContextChatsInput): ResolvedContextChats {
-  const contextClusterIds = resolveContextClusterIds(
-    input.focusClusterIds,
-    input.contextClusterOverride,
-  );
-  const autoChats = recentClusterContextChats({
-    chats: input.chats,
-    clusterIds: contextClusterIds,
-    activeChatId: input.activeChatId,
-    ...(input.limit !== undefined ? { limit: input.limit } : {}),
-  });
+  const hold = input.holdClusterContext !== false;
+  const contextClusterIds = hold
+    ? resolveContextClusterIds(input.focusClusterIds, input.contextClusterOverride)
+    : [];
+  const autoChats = hold
+    ? recentClusterContextChats({
+        chats: input.chats,
+        clusterIds: contextClusterIds,
+        activeChatId: input.activeChatId,
+        limit: clampClusterContextLimit(
+          input.limit ?? DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
+        ),
+      })
+    : [];
   const autoIds = new Set(autoChats.map((chat) => chat.id));
   const manualChats = existingContextChatIds(input.manualChatIds, input.chats)
     .map((id) => input.chats.find((chat) => chat.id === id))

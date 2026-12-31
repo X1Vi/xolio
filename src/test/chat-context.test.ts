@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { mergeChatRecords, type ChatRecord } from "../context/desktopStore";
 import { formatHistory } from "../context/format";
 import {
-  CLUSTER_CONTEXT_CHAT_LIMIT,
+  DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
+  MAX_CLUSTER_CONTEXT_CHAT_LIMIT,
   buildRunHistory,
+  clampClusterContextLimit,
   existingContextChatIds,
   historyFromChat,
   recentClusterContextChats,
@@ -117,7 +119,7 @@ describe("Previous chat context", () => {
 
 
 describe("Same-cluster automatic chat context", () => {
-  it("picks the latest ten chats from the same cluster, oldest first", () => {
+  it("picks the latest five chats from the same cluster by default, oldest first", () => {
     const strategyChats = Array.from({ length: 12 }, (_, index) =>
       makeChat(`s${index + 1}`, `Strategy ${index + 1}?`, `Answer ${index + 1}.`, index + 1, {
         clusterIds: ["strategy"],
@@ -130,19 +132,61 @@ describe("Same-cluster automatic chat context", () => {
       chats: [...strategyChats, other],
       clusterIds: ["strategy"],
     });
-    expect(CLUSTER_CONTEXT_CHAT_LIMIT).toBe(10);
-    expect(picked.map((chat) => chat.id)).toEqual([
-      "s3",
-      "s4",
-      "s5",
-      "s6",
-      "s7",
-      "s8",
-      "s9",
-      "s10",
-      "s11",
-      "s12",
-    ]);
+    expect(DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT).toBe(5);
+    expect(picked.map((chat) => chat.id)).toEqual(["s8", "s9", "s10", "s11", "s12"]);
+  });
+
+  it("allows adjusting the held chat count up to 20 and clamps out-of-range values", () => {
+    expect(MAX_CLUSTER_CONTEXT_CHAT_LIMIT).toBe(20);
+    expect(clampClusterContextLimit(25)).toBe(20);
+    expect(clampClusterContextLimit(0)).toBe(1);
+    expect(clampClusterContextLimit(Number.NaN)).toBe(5);
+    const strategyChats = Array.from({ length: 25 }, (_, index) =>
+      makeChat(`s${index + 1}`, `Strategy ${index + 1}?`, `Answer ${index + 1}.`, index + 1, {
+        clusterIds: ["strategy"],
+      }),
+    );
+    const twenty = recentClusterContextChats({
+      chats: strategyChats,
+      clusterIds: ["strategy"],
+      limit: 20,
+    });
+    expect(twenty).toHaveLength(20);
+    expect(twenty[0]?.id).toBe("s6");
+    expect(twenty[19]?.id).toBe("s25");
+    expect(
+      recentClusterContextChats({ chats: strategyChats, clusterIds: ["strategy"], limit: 99 }),
+    ).toHaveLength(20);
+    expect(
+      recentClusterContextChats({ chats: strategyChats, clusterIds: ["strategy"], limit: 0 }),
+    ).toEqual([]);
+  });
+
+  it("turns automatic same-cluster context off while keeping manual chat picks", () => {
+    const auto = makeChat("auto", "Auto?", "Auto.", 1, { clusterIds: ["strategy"] });
+    const manual = makeChat("manual", "Manual?", "Manual.", 2, { clusterIds: ["finance"] });
+    const off = resolveContextChats({
+      chats: [auto, manual],
+      activeChatId: null,
+      manualChatIds: ["auto", "manual"],
+      focusClusterIds: ["strategy"],
+      contextClusterOverride: null,
+      holdClusterContext: false,
+    });
+    expect(off.contextClusterIds).toEqual([]);
+    expect(off.autoChats).toEqual([]);
+    expect(off.manualChats.map((chat) => chat.id)).toEqual(["auto", "manual"]);
+    const held = resolveContextChats({
+      chats: [auto, manual],
+      activeChatId: null,
+      manualChatIds: ["auto", "manual"],
+      focusClusterIds: ["strategy"],
+      contextClusterOverride: null,
+      holdClusterContext: true,
+      limit: 1,
+    });
+    expect(held.autoChats.map((chat) => chat.id)).toEqual(["auto"]);
+    expect(held.manualChats.map((chat) => chat.id)).toEqual(["manual"]);
   });
 
   it("matches chats that share any selected cluster and skips the open thread", () => {

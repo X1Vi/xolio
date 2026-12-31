@@ -100,6 +100,8 @@ describe("Lab UI helpers", () => {
       clusterIds: ["cluster-1"],
       contextChatIds: ["chat-1", "chat-2"],
       contextClusterIds: ["cluster-2"],
+      holdClusterContext: false,
+      clusterContextLimit: 12,
       webSearch: true,
     });
     const loaded = loadLabUiState();
@@ -112,6 +114,8 @@ describe("Lab UI helpers", () => {
     expect(loaded.clusterIds).toEqual(["cluster-1"]);
     expect(loaded.contextChatIds).toEqual(["chat-1", "chat-2"]);
     expect(loaded.contextClusterIds).toEqual(["cluster-2"]);
+    expect(loaded.holdClusterContext).toBe(false);
+    expect(loaded.clusterContextLimit).toBe(12);
     expect(loaded.webSearch).toBe(true);
     window.localStorage.clear();
   });
@@ -124,6 +128,23 @@ describe("Lab UI helpers", () => {
     expect(loadLabUiState().contextClusterIds).toEqual([]);
     saveLabUiState({ contextClusterIds: null });
     expect(loadLabUiState().contextClusterIds).toBeNull();
+    window.localStorage.clear();
+  });
+
+  it("defaults Hold context to five chats and clamps stored limits to 1..20", () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const defaults = loadLabUiState();
+    expect(defaults.holdClusterContext).toBe(true);
+    expect(defaults.clusterContextLimit).toBe(5);
+    saveLabUiState({ clusterContextLimit: 50 });
+    expect(loadLabUiState().clusterContextLimit).toBe(20);
+    saveLabUiState({ clusterContextLimit: 0 });
+    expect(loadLabUiState().clusterContextLimit).toBe(1);
+    saveLabUiState({ holdClusterContext: false, clusterContextLimit: 20 });
+    const saved = loadLabUiState();
+    expect(saved.holdClusterContext).toBe(false);
+    expect(saved.clusterContextLimit).toBe(20);
     window.localStorage.clear();
   });
 

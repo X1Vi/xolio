@@ -47,9 +47,11 @@ import { errorMessage } from "../context/util";
 import { supportsWebSearch } from "../ai/providers";
 import { validateConfig } from "../ai/settings";
 import { MarkdownText } from "../components/MarkdownText";
+import { AskContextHold } from "./AskContextHold";
 import { AskOptionsModal } from "./AskOptionsModal";
 import {
   buildRunHistory,
+  clampClusterContextLimit,
   existingContextChatIds,
   historyFromChat,
   resolveContextChats,
@@ -173,6 +175,8 @@ export function AskPanel(props: LabPanelProps) {
   const [contextClusterOverride, setContextClusterOverrideState] = useState<
     readonly string[] | null
   >(initialUi.contextClusterIds);
+  const [holdClusterContext, setHoldClusterContext] = useState(initialUi.holdClusterContext);
+  const [clusterContextLimit, setClusterContextLimit] = useState(initialUi.clusterContextLimit);
   const [webSearch, setWebSearch] = useState(initialUi.webSearch);
   const [running, setRunning] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
@@ -229,8 +233,18 @@ export function AskPanel(props: LabPanelProps) {
         manualChatIds: contextChatIds,
         focusClusterIds: selectedClusterIds,
         contextClusterOverride,
+        holdClusterContext,
+        limit: clusterContextLimit,
       }),
-    [activeChat?.id, chats, contextChatIds, contextClusterOverride, selectedClusterIds],
+    [
+      activeChat?.id,
+      chats,
+      clusterContextLimit,
+      contextChatIds,
+      contextClusterOverride,
+      holdClusterContext,
+      selectedClusterIds,
+    ],
   );
   const autoContextChats = contextResolution.autoChats;
   const autoContextChatIds = useMemo(
@@ -256,8 +270,14 @@ export function AskPanel(props: LabPanelProps) {
     contextConfig.mekoApiKey.trim() === "" || contextConfig.mekoDatapackId.trim() === "";
 
   useEffect(() => {
-    saveLabUiState({ mode, engineOverride, webSearch });
-  }, [mode, engineOverride, webSearch]);
+    saveLabUiState({
+      mode,
+      engineOverride,
+      webSearch,
+      holdClusterContext,
+      clusterContextLimit,
+    });
+  }, [mode, engineOverride, webSearch, holdClusterContext, clusterContextLimit]);
 
   useEffect(() => {
     try {
@@ -375,6 +395,17 @@ export function AskPanel(props: LabPanelProps) {
     saveLabUiState({ contextChatIds: [] });
   }, []);
 
+  const toggleHoldClusterContext = useCallback((enabled: boolean): void => {
+    setHoldClusterContext(enabled);
+    saveLabUiState({ holdClusterContext: enabled });
+  }, []);
+
+  const changeClusterContextLimit = useCallback((limit: number): void => {
+    const next = clampClusterContextLimit(limit);
+    setClusterContextLimit(next);
+    saveLabUiState({ clusterContextLimit: next });
+  }, []);
+
   const setContextClusterOverride = useCallback(
     (next: readonly string[] | null): void => {
       setContextClusterOverrideState(next);
@@ -468,6 +499,8 @@ export function AskPanel(props: LabPanelProps) {
         manualChatIds: contextChatIds,
         focusClusterIds: selectedClusterIds,
         contextClusterOverride,
+        holdClusterContext,
+        limit: clusterContextLimit,
       });
       const contextChats = contextForRun.chats.filter((chat) => chat.id !== activeChat?.id);
       const threadHistory = historyRef.current.slice(-6);
@@ -675,10 +708,12 @@ export function AskPanel(props: LabPanelProps) {
       chats,
       clusters,
       configIssue,
+      clusterContextLimit,
       contextChatIds,
       contextClusterOverride,
       contextConfig,
       desktop.connected,
+      holdClusterContext,
       engineKind,
       mode,
       notify,
@@ -1715,46 +1750,55 @@ export function AskPanel(props: LabPanelProps) {
                   }
                 }}
               />
-              <div className="lab-chat-composer-buttons">
-                {activeChat !== null && (
-                  <button
-                    type="button"
-                    className="lab-btn lab-chat-suggest-btn"
-                    disabled={running || generatingRecommendations || configIssue !== null}
-                    title="Generate suggested follow-up questions"
-                    onClick={() => {
-                      void makeRecommendations();
-                    }}
-                  >
-                    {generatingRecommendations ? (
-                      <Loader2 size={15} className="lab-spin" />
-                    ) : (
-                      <Sparkles size={15} />
-                    )}
-                    Suggest
-                  </button>
-                )}
-                {running ? (
-                  <button
-                    type="button"
-                    className="lab-btn lab-btn-danger"
-                    onClick={() => abortRef.current?.abort()}
-                  >
-                    <Square size={14} /> Stop
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="lab-btn lab-btn-primary"
-                    disabled={question.trim() === "" || configIssue !== null || planning}
-                    onClick={() => {
-                      void handleRun();
-                    }}
-                  >
-                    {planning ? <Loader2 size={15} className="lab-spin" /> : <Search size={15} />}
-                    {planning ? "Planning…" : "Ask"}
-                  </button>
-                )}
+              <div className="lab-chat-composer-tools">
+                <AskContextHold
+                  enabled={holdClusterContext}
+                  limit={clusterContextLimit}
+                  disabled={running}
+                  onToggle={toggleHoldClusterContext}
+                  onLimitChange={changeClusterContextLimit}
+                />
+                <div className="lab-chat-composer-buttons">
+                  {activeChat !== null && (
+                    <button
+                      type="button"
+                      className="lab-btn lab-chat-suggest-btn"
+                      disabled={running || generatingRecommendations || configIssue !== null}
+                      title="Generate suggested follow-up questions"
+                      onClick={() => {
+                        void makeRecommendations();
+                      }}
+                    >
+                      {generatingRecommendations ? (
+                        <Loader2 size={15} className="lab-spin" />
+                      ) : (
+                        <Sparkles size={15} />
+                      )}
+                      Suggest
+                    </button>
+                  )}
+                  {running ? (
+                    <button
+                      type="button"
+                      className="lab-btn lab-btn-danger"
+                      onClick={() => abortRef.current?.abort()}
+                    >
+                      <Square size={14} /> Stop
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="lab-btn lab-btn-primary"
+                      disabled={question.trim() === "" || configIssue !== null || planning}
+                      onClick={() => {
+                        void handleRun();
+                      }}
+                    >
+                      {planning ? <Loader2 size={15} className="lab-spin" /> : <Search size={15} />}
+                      {planning ? "Planning…" : "Ask"}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
             <p className="lab-chat-hint">Enter to send · Shift+Enter for a new line</p>
@@ -2007,6 +2051,8 @@ export function AskPanel(props: LabPanelProps) {
           onChooseContextClusters={chooseContextClusters}
           onToggleContextCluster={toggleContextCluster}
           onClearContextClusters={clearContextClusters}
+          holdClusterContext={holdClusterContext}
+          clusterContextLimit={clusterContextLimit}
           running={running}
           onClose={() => {
             setOptionsOpen(false);

@@ -1,5 +1,9 @@
 import type { AgentMode } from "../context/agents";
 import type { EngineKind } from "../context/types";
+import {
+  DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
+  clampClusterContextLimit,
+} from "./chatContext";
 
 export type LabTabId = "sources" | "ask" | "eval" | "settings";
 
@@ -20,6 +24,10 @@ export interface LabUiState {
    * (including an empty one) overrides it.
    */
   readonly contextClusterIds: readonly string[] | null;
+  /** Whether recent chats from the same cluster are held as context automatically. */
+  readonly holdClusterContext: boolean;
+  /** How many recent same-cluster chats are held as context (1-20). */
+  readonly clusterContextLimit: number;
   /** Whether new questions should use the provider's online search tool. */
   readonly webSearch: boolean;
 }
@@ -112,12 +120,21 @@ export function loadLabUiState(): LabUiState {
           (id): id is string => typeof id === "string",
         )
       : null,
+    holdClusterContext: raw["holdClusterContext"] !== false,
+    clusterContextLimit:
+      typeof raw["clusterContextLimit"] === "number"
+        ? clampClusterContextLimit(raw["clusterContextLimit"])
+        : DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
     webSearch: raw["webSearch"] === true,
   };
 }
 
 export function saveLabUiState(patch: Partial<LabUiState>): LabUiState {
-  const next = { ...loadLabUiState(), ...patch };
+  const merged = { ...loadLabUiState(), ...patch };
+  const next: LabUiState = {
+    ...merged,
+    clusterContextLimit: clampClusterContextLimit(merged.clusterContextLimit),
+  };
   try {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(

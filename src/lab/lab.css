@@ -6982,3 +6982,193 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+/* ── Ask: hold same-cluster context ──────────────────────────────────────── */
+.lab-chat-composer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.5rem;
+  min-width: 0;
+}
+
+.lab-chat-composer-tools .lab-chat-composer-buttons {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.lab-ask-hold {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.15rem;
+  min-height: 30px;
+  padding: 0.12rem 0.32rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--lab-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.lab-ask-hold:hover:not(:has(.lab-ask-hold-toggle:disabled)) {
+  border-color: var(--lab-border);
+  color: var(--lab-text);
+}
+
+.lab-ask-hold.is-active {
+  border-color: color-mix(in srgb, var(--lab-accent) 24%, transparent);
+  background: color-mix(in srgb, var(--lab-accent) 9%, transparent);
+  color: var(--lab-accent);
+}
+
+.lab-ask-hold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.15rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lab-ask-hold-toggle:focus-visible {
+  outline: none;
+}
+
+.lab-ask-hold-toggle:focus-visible .lab-ask-switch {
+  outline: 2px solid color-mix(in srgb, var(--lab-accent) 50%, transparent);
+  outline-offset: 2px;
+}
+
+.lab-ask-hold.is-active .lab-ask-switch {
+  border-color: var(--lab-accent);
+  background: var(--lab-accent);
+  justify-content: flex-end;
+}
+
+.lab-ask-hold:has(.lab-ask-hold-toggle:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.lab-ask-hold-toggle:disabled {
+  cursor: not-allowed;
+}
+
+.lab-ask-switch {
+  display: inline-flex;
+  width: 1.7rem;
+  height: 0.95rem;
+  flex: 0 0 1.7rem;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 2px;
+  border: 1px solid var(--lab-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lab-muted) 24%, var(--lab-panel));
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.lab-ask-switch-thumb {
+  display: block;
+  width: 0.72rem;
+  height: 0.72rem;
+  flex: 0 0 0.72rem;
+  border-radius: 50%;
+  background: var(--lab-panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+  transition: transform 0.15s ease;
+}
+
+.lab-ask-hold-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.02rem;
+  padding-left: 0.2rem;
+  border-left: 1px solid color-mix(in srgb, var(--lab-border) 80%, transparent);
+}
+
+.lab-ask-hold:not(.is-active) .lab-ask-hold-stepper {
+  color: var(--lab-muted);
+}
+
+.lab-ask-hold-step {
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lab-ask-hold-step:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lab-accent) 14%, transparent);
+}
+
+.lab-ask-hold-step:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--lab-accent) 50%, transparent);
+  outline-offset: 1px;
+}
+
+.lab-ask-hold-step:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.lab-ask-hold-count {
+  min-width: 0.95rem;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .lab-chat-composer-tools .lab-chat-composer-buttons {
+    gap: 0.3rem;
+  }
+
+  .lab-ask-hold {
+    min-height: 30px;
+    padding: 0.08rem 0.24rem;
+    font-size: 0.66rem;
+  }
+
+  .lab-ask-switch {
+    width: 1.55rem;
+    height: 0.88rem;
+    flex-basis: 1.55rem;
+  }
+
+  .lab-ask-switch-thumb {
+    width: 0.65rem;
+    height: 0.65rem;
+    flex-basis: 0.65rem;
+  }
+
+  .lab-ask-hold-step {
+    width: 1.45rem;
+    height: 1.45rem;
+    font-size: 0.85rem;
+  }
+}

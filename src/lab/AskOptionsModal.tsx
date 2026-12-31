@@ -4,7 +4,12 @@ import { Check, History, Layers3, Search, SlidersHorizontal, Sparkles, X } from 
 import type { AgentMode } from "../context/agents";
 import type { ChatRecord } from "../context/desktopStore";
 import type { Cluster, EngineKind } from "../context/types";
-import { CLUSTER_CONTEXT_CHAT_LIMIT, existingContextChatIds } from "./chatContext";
+import {
+  DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
+  MAX_CLUSTER_CONTEXT_CHAT_LIMIT,
+  clampClusterContextLimit,
+  existingContextChatIds,
+} from "./chatContext";
 import { formatDate } from "./format";
 
 const MODE_OPTIONS: readonly {
@@ -64,6 +69,10 @@ interface AskOptionsModalProps {
   readonly onChooseContextClusters: () => void;
   readonly onToggleContextCluster: (clusterId: string) => void;
   readonly onClearContextClusters: () => void;
+  /** Whether recent same-cluster chats are held automatically. */
+  readonly holdClusterContext?: boolean;
+  /** How many recent same-cluster chats are held (1-20). */
+  readonly clusterContextLimit?: number;
   readonly running: boolean;
   readonly onClose: () => void;
 }
@@ -92,9 +101,12 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
     onChooseContextClusters,
     onToggleContextCluster,
     onClearContextClusters,
+    holdClusterContext = true,
+    clusterContextLimit = DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
     running,
     onClose,
   } = props;
+  const safeContextLimit = clampClusterContextLimit(clusterContextLimit);
 
   const [chatSearch, setChatSearch] = useState("");
   const dialogRef = useRef<HTMLElement | null>(null);
@@ -110,8 +122,11 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
     return new Set(ids);
   }, [chats, contextChatIds]);
   const autoContextIds = useMemo(
-    () => new Set(existingContextChatIds(autoContextChatIds, [...chats])),
-    [autoContextChatIds, chats],
+    () =>
+      new Set(
+        holdClusterContext ? existingContextChatIds(autoContextChatIds, [...chats]) : [],
+      ),
+    [autoContextChatIds, chats, holdClusterContext],
   );
   const includedContextCount = new Set([...autoContextIds, ...selectedContextIds]).size;
 
@@ -453,9 +468,8 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                   {!contextUsesFocusClusters && (
                     <>
                       <p className="lab-muted lab-small lab-options-hint">
-                        Pick different clusters for chat context. The last{" "}
-                        {CLUSTER_CONTEXT_CHAT_LIMIT} chats from these clusters are carried into each
-                        question.
+                        Pick different clusters for chat context. The last {safeContextLimit} chats
+                        from these clusters are carried into each question when Hold context is on.
                       </p>
                       {clusters.length === 0 ? (
                         <p className="lab-muted lab-small">
@@ -509,9 +523,11 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                     </>
                   )}
                   <p className="lab-muted lab-small lab-options-hint">
-                    {effectiveContextClusters.length === 0
-                      ? "No automatic cluster context. Pick focus clusters or choose context clusters to remember the last 10 chats from those clusters."
-                      : `Automatically remembers the last ${CLUSTER_CONTEXT_CHAT_LIMIT} chats from ${effectiveContextClusters.map((cluster) => cluster.name).join(", ")}.`}
+                    {!holdClusterContext
+                      ? "Hold context is off. Turn it on next to the question box to carry recent same-cluster chats."
+                      : effectiveContextClusters.length === 0
+                        ? `No automatic cluster context. Pick focus clusters or choose context clusters to hold the last ${safeContextLimit} chats from those clusters.`
+                        : `Automatically holds the last ${safeContextLimit} chats from ${effectiveContextClusters.map((cluster) => cluster.name).join(", ")}. Adjust the count next to the question box (up to ${MAX_CLUSTER_CONTEXT_CHAT_LIMIT}).`}
                   </p>
                 </div>
                 {chats.length === 0 ? (
