@@ -1,9 +1,12 @@
 import {
   AlertTriangle,
+  AtSign,
   BookOpen,
   Brain,
+  Check,
   Copy,
   FileText,
+  Globe,
   History,
   Info,
   Loader2,
@@ -16,6 +19,19 @@ import {
 } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { runAgents, verifyAnswer, type AgentMode } from "../context/agents";
+import { runSelectedMcpTools } from "../context/mcp/ask";
+import {
+  normalizePublicMcpIds,
+  publicMcpConnectorsForIds,
+  type PublicMcpConnector,
+} from "../context/mcp/catalog";
+import {
+  activeMcpMention,
+  filterPublicMcpConnectors,
+  highlightMcpText,
+  removeMcpMention,
+  type McpMentionToken,
+} from "../context/mcp/mentions";
 import {
   checkAnswerClaims,
   summarizeClaimChecks,
@@ -81,6 +97,28 @@ const STARTER_QUESTIONS: readonly string[] = [
 
 function refsLabel(refs: readonly { readonly label: string }[]): string {
   return refs.length === 0 ? "—" : refs.map((ref) => ref.label).join(", ");
+}
+
+function HighlightedMcpText({
+  text,
+  query,
+}: {
+  readonly text: string;
+  readonly query: string;
+}) {
+  return (
+    <>
+      {highlightMcpText(text, query).map((segment, index) =>
+        segment.match ? (
+          <mark key={`${index}:${segment.text}`} className="lab-mcp-highlight">
+            {segment.text}
+          </mark>
+        ) : (
+          <span key={`${index}:${segment.text}`}>{segment.text}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/gi;
@@ -178,6 +216,12 @@ export function AskPanel(props: LabPanelProps) {
   const [holdClusterContext, setHoldClusterContext] = useState(initialUi.holdClusterContext);
   const [clusterContextLimit, setClusterContextLimit] = useState(initialUi.clusterContextLimit);
   const [webSearch, setWebSearch] = useState(initialUi.webSearch);
+  const [selectedMcpIds, setSelectedMcpIds] = useState<readonly string[]>(
+    normalizePublicMcpIds(initialUi.mcpConnectorIds),
+  );
+  const [mention, setMention] = useState<McpMentionToken | null>(null);
+  const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
+  const [dismissedMentionKey, setDismissedMentionKey] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [streamingAnswer, setStreamingAnswer] = useState("");
@@ -203,6 +247,7 @@ export function AskPanel(props: LabPanelProps) {
   const abortRef = useRef<AbortController | null>(null);
   const historyRef = useRef<readonly ChatTurn[]>([]);
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const mentionCaretRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const activeChat: ChatRecord | null =
@@ -268,6 +313,22 @@ export function AskPanel(props: LabPanelProps) {
   );
   const mekoMissing =
     contextConfig.mekoApiKey.trim() === "" || contextConfig.mekoDatapackId.trim() === "";
+  const selectedMcpConnectors = useMemo(
+    () => publicMcpConnectorsForIds(selectedMcpIds),
+    [selectedMcpIds],
+  );
+  const mentionKey =
+    mention === null ? null : `${String(mention.start)}:${String(mention.end)}:${mention.query}`;
+  const mentionOpen = mention !== null && dismissedMentionKey !== mentionKey;
+  const mentionMatches = mention === null ? [] : filterPublicMcpConnectors(mention.query);
+  const activeMentionIndex =
+    mentionMatches.length === 0
+      ? -1
+      : Math.min(Math.max(mentionActiveIndex, 0), mentionMatches.length - 1);
+  const activeMention = activeMentionIndex >= 0 ? mentionMatches[activeMentionIndex] : undefined;
+  const displayedMcpConnectors = publicMcpConnectorsForIds(
+    activeChat?.mcpConnectorIds ?? (pendingQuestion !== null ? selectedMcpIds : []),
+  );
 
   useEffect(() => {
     saveLabUiState({
@@ -276,8 +337,27 @@ export function AskPanel(props: LabPanelProps) {
       webSearch,
       holdClusterContext,
       clusterContextLimit,
+      mcpConnectorIds: selectedMcpIds,
     });
-  }, [mode, engineOverride, webSearch, holdClusterContext, clusterContextLimit]);
+  }, [
+    mode,
+    engineOverride,
+    webSearch,
+    holdClusterContext,
+    clusterContextLimit,
+    selectedMcpIds,
+  ]);
+
+  useEffect(() => {
+    if (mentionCaretRef.current === null) return;
+    const caret = mentionCaretRef.current;
+    mentionCaretRef.current = null;
+    const input = questionInputRef.current;
+    if (input !== null) {
+      input.focus();
+      input.setSelectionRange(caret, caret);
+    }
+  }, [question]);
 
   useEffect(() => {
     try {
@@ -363,7 +443,47 @@ export function AskPanel(props: LabPanelProps) {
     setAuditOpen(false);
     setHistoryOpen(false);
     setEvidenceNumber(null);
+    setMention(null);
+    setDismissedMentionKey(null);
   }, [running, setLastChatId]);
+
+  const syncMentionFromTextarea = useCallback((element: HTMLTextAreaElement): void => {
+    const next = activeMcpMention(element.value, element.selectionStart);
+    setMention(next);
+    setMentionActiveIndex(0);
+    if (next === null) setDismissedMentionKey(null);
+  }, []);
+
+  const selectMcpMention = useCallback(
+    (connector: PublicMcpConnector): void => {
+      setSelectedMcpIds((previous) => normalizePublicMcpIds([...previous, connector.id]));
+      if (mention !== null) {
+        const removed = removeMcpMention(question, mention);
+        mentionCaretRef.current = removed.caret;
+        setQuestion(removed.text);
+      }
+      setMention(null);
+      setMentionActiveIndex(0);
+      setDismissedMentionKey(null);
+    },
+    [mention, question],
+  );
+
+  const toggleMcpConnector = useCallback((connectorId: string): void => {
+    setSelectedMcpIds((previous) =>
+      previous.includes(connectorId)
+        ? previous.filter((id) => id !== connectorId)
+        : normalizePublicMcpIds([...previous, connectorId]),
+    );
+  }, []);
+
+  const removeMcpConnector = useCallback((connectorId: string): void => {
+    setSelectedMcpIds((previous) => previous.filter((id) => id !== connectorId));
+  }, []);
+
+  const clearMcpConnectors = useCallback((): void => {
+    setSelectedMcpIds([]);
+  }, []);
 
   const toggleCluster = useCallback((clusterId: string): void => {
     setSelectedClusterIds((previous) => {
@@ -449,11 +569,15 @@ export function AskPanel(props: LabPanelProps) {
       setErrorTone("error");
       setAuditOpen(false);
       setHistoryOpen(false);
+      setMention(null);
+      setDismissedMentionKey(null);
       const ids = chat.clusterIds ?? [];
+      const savedMcpIds = normalizePublicMcpIds(chat.mcpConnectorIds ?? []);
       setMode(chat.mode);
       setEngineOverride(chat.engine);
       setSelectedClusterIds(ids);
       setWebSearch(chat.webSearch ?? false);
+      setSelectedMcpIds(savedMcpIds);
       setFailedQuestion(null);
       setEvidenceNumber(null);
       saveLabUiState({
@@ -461,6 +585,7 @@ export function AskPanel(props: LabPanelProps) {
         engineOverride: chat.engine,
         clusterIds: ids,
         webSearch: chat.webSearch ?? false,
+        mcpConnectorIds: savedMcpIds,
       });
     },
     [setLastChatId],
@@ -506,9 +631,12 @@ export function AskPanel(props: LabPanelProps) {
       const threadHistory = historyRef.current.slice(-6);
       const runHistory = buildRunHistory({ contextChats, threadHistory });
       const runMode = modeOverride ?? mode;
+      const runMcpIds = normalizePublicMcpIds(selectedMcpIds);
       if (runMode === "deep" && researchPlan === undefined) {
         setPlanning(true);
         setQuestion(asked);
+        setMention(null);
+        setDismissedMentionKey(null);
         setError(null);
         setErrorTone("error");
         try {
@@ -540,6 +668,8 @@ export function AskPanel(props: LabPanelProps) {
         if (!confirmed) return;
       }
       setQuestion("");
+      setMention(null);
+      setDismissedMentionKey(null);
       setPendingQuestion(asked);
       setStreamingAnswer("");
       setSlowHint(false);
@@ -556,6 +686,7 @@ export function AskPanel(props: LabPanelProps) {
       }, 12_000);
       const controller = new AbortController();
       abortRef.current = controller;
+      let mcpFailureNotes: string[] = [];
       try {
         const urls = detectedUrls;
         let questionForRun = asked;
@@ -580,6 +711,27 @@ export function AskPanel(props: LabPanelProps) {
           questionForRun = asked.replace(URL_PATTERN, " ").replace(/\s+/g, " ").trim();
           if (questionForRun === "") questionForRun = "Summarize the linked content.";
         }
+        let mcpPassages: readonly RetrievedPassage[] = [];
+        let mcpSteps: readonly TraceStep[] = [];
+        if (runMcpIds.length > 0) {
+          const mcpOutcome = await runSelectedMcpTools({
+            connectorIds: runMcpIds,
+            question: questionForRun,
+            contextText: [asked, ...runHistory.slice(-4).map((turn) => turn.content)].join(
+              '\n',
+            ),
+            engineKind,
+            signal: controller.signal,
+            onProgress: (message) => {
+              setLiveLog((previous) => [...previous.slice(-40), message]);
+            },
+          });
+          mcpPassages = mcpOutcome.passages;
+          mcpSteps = mcpOutcome.steps;
+          mcpFailureNotes = mcpOutcome.steps
+            .filter((step) => step.usedInAnswer === false)
+            .map((step) => step.detail ?? 'MCP connector skipped.');
+        }
         const engine = createEngine({ ...contextConfig, engine: engineKind });
         const runSessionId = sessionId.trim() === "" ? "lab-session" : sessionId.trim();
         const conceptPrompts = runClusters.map((cluster) =>
@@ -596,6 +748,8 @@ export function AskPanel(props: LabPanelProps) {
           ...(runClusters.length > 0 ? { sourceIds: clusterSourceIds } : {}),
           ...(conceptPrompts.length > 0 ? { conceptPrompts } : {}),
           ...(webSearch && webSearchAvailable ? { webSearch: true } : {}),
+          ...(mcpPassages.length > 0 ? { mcpPassages } : {}),
+          ...(mcpSteps.length > 0 ? { mcpSteps } : {}),
           ...(runHistory.length > 0 ? { history: runHistory } : {}),
           ...(researchPlan !== undefined ? { researchPlan } : {}),
           onAnswerText: (text) => {
@@ -657,6 +811,7 @@ export function AskPanel(props: LabPanelProps) {
           sourceIds: summaries.map((summary) => summary.sourceId),
           clusterIds: runClusters.map((cluster) => cluster.id),
           webSearch: webSearch && webSearchAvailable,
+          ...(runMcpIds.length > 0 ? { mcpConnectorIds: runMcpIds } : {}),
           ...(threadHistory.length > 0 ? { history: threadHistory } : {}),
           ...(contextForRun.chats.length > 0
             ? { contextChatIds: contextForRun.chats.map((chat) => chat.id) }
@@ -682,6 +837,10 @@ export function AskPanel(props: LabPanelProps) {
             : "Answer saved in this browser. Connect a Desktop folder to also save it on your Desktop.",
           "success",
         );
+        if (mcpFailureNotes.length > 0) {
+          setErrorTone("info");
+          setError(`Some public MCP connectors were skipped: ${mcpFailureNotes.join(" · ")}`);
+        }
       } catch (cause) {
         setQuestion(asked);
         setFailedQuestion(asked);
@@ -722,6 +881,7 @@ export function AskPanel(props: LabPanelProps) {
       refreshSources,
       running,
       selectedClusterIds,
+      selectedMcpIds,
       sessionId,
       setLastChatId,
       summaries,
@@ -952,6 +1112,7 @@ export function AskPanel(props: LabPanelProps) {
     activeChat !== null && evidenceNumber !== null
       ? (activeChat.passages[evidenceNumber - 1] ?? null)
       : null;
+  const evidenceIsMcp = evidencePassage?.ref.sourceId.startsWith('mcp:') ?? false;
   const quoteAudit =
     activeChat !== null
       ? (activeChat.quoteAudit ??
@@ -1170,6 +1331,7 @@ export function AskPanel(props: LabPanelProps) {
               <button
                 type="button"
                 className="lab-btn lab-btn-small lab-ask-options-btn"
+                aria-label="Open Ask options"
                 aria-haspopup="dialog"
                 aria-expanded={optionsOpen}
                 onClick={() => {
@@ -1267,6 +1429,18 @@ export function AskPanel(props: LabPanelProps) {
                 <div className="lab-chat-bubble lab-chat-bubble-user">
                   <span className="lab-chat-speaker">You</span>
                   <p>{activeChat?.question ?? pendingQuestion}</p>
+                  {displayedMcpConnectors.length > 0 && (
+                    <div className="lab-chat-user-mcp-row" aria-label="MCP connectors used">
+                      <span className="lab-chat-user-mcp-label">
+                        <AtSign size={11} /> MCP
+                      </span>
+                      {displayedMcpConnectors.map((connector) => (
+                        <span key={connector.id} className="lab-chip lab-chat-user-mcp">
+                          {connector.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </article>
             )}
@@ -1730,18 +1904,175 @@ export function AskPanel(props: LabPanelProps) {
 
           <footer className="lab-chat-composer-wrap">
             <div className="lab-chat-composer">
+              {mentionOpen && (
+                <div
+                  className="lab-mcp-mention-menu"
+                  id="lab-mcp-mention-menu"
+                  role="listbox"
+                  aria-label="Public MCP mention suggestions"
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                  }}
+                >
+                  <div className="lab-mcp-mention-head">
+                    <span className="lab-mcp-mention-head-title">
+                      <AtSign size={13} /> Public MCPs
+                    </span>
+                    <span className="lab-mcp-mention-head-hint">
+                      ↑↓ move · Enter choose · Esc close
+                    </span>
+                  </div>
+                  {mentionMatches.length === 0 ? (
+                    <p className="lab-mcp-mention-empty">
+                      No MCP matches “{mention.query}”. Try docs, code, cloud, azure, git, or
+                      papers.
+                    </p>
+                  ) : (
+                    mentionMatches.map((connector, index) => {
+                      const active = index === activeMentionIndex;
+                      const already = selectedMcpIds.includes(connector.id);
+                      return (
+                        <button
+                          key={connector.id}
+                          id={`lab-mcp-option-${connector.id}`}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          aria-label={`${connector.name} — ${connector.category}. ${connector.askHint}`}
+                          className={`lab-mcp-mention-item ${active ? "is-active" : ""}`}
+                          onMouseEnter={() => {
+                            setMentionActiveIndex(index);
+                          }}
+                          onClick={() => {
+                            selectMcpMention(connector);
+                          }}
+                        >
+                          <span className="lab-mcp-mention-icon">
+                            <Globe size={15} />
+                          </span>
+                          <span className="lab-mcp-mention-copy">
+                            <span className="lab-mcp-mention-name">
+                              <HighlightedMcpText text={connector.name} query={mention.query} />
+                            </span>
+                            <span className="lab-mcp-mention-meta">
+                              <HighlightedMcpText
+                                text={`${connector.category} · ${connector.askHint}`}
+                                query={mention.query}
+                              />
+                            </span>
+                          </span>
+                          <span className="lab-mcp-mention-side">
+                            {already && <Check size={13} className="lab-mcp-mention-check" />}
+                            <span className="lab-mcp-mention-id">@{connector.id}</span>
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+              {selectedMcpConnectors.length > 0 && (
+                <div
+                  className="lab-mcp-composer-row"
+                  role="group"
+                  aria-label="Selected public MCP connectors"
+                >
+                  <span className="lab-mcp-composer-label">
+                    <AtSign size={12} /> MCP
+                  </span>
+                  <div className="lab-mcp-composer-chips">
+                    {selectedMcpConnectors.map((connector) => (
+                      <span
+                        key={connector.id}
+                        className="lab-mcp-composer-chip"
+                        title={connector.askHint}
+                      >
+                        <Globe size={12} />
+                        <span>{connector.name}</span>
+                        <button
+                          type="button"
+                          className="lab-mcp-composer-chip-remove"
+                          aria-label={`Remove ${connector.name} MCP`}
+                          disabled={running}
+                          onClick={() => {
+                            removeMcpConnector(connector.id);
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               <textarea
                 ref={questionInputRef}
                 rows={2}
                 value={question}
+                aria-label="Ask a question"
+                aria-autocomplete="list"
+                aria-controls={mentionOpen ? "lab-mcp-mention-menu" : undefined}
+                aria-activedescendant={
+                  mentionOpen && activeMention !== undefined
+                    ? `lab-mcp-option-${activeMention.id}`
+                    : undefined
+                }
                 placeholder={
                   activeChat !== null
-                    ? "Ask a follow-up or request changes…"
-                    : "Ask a question or request code…"
+                    ? "Ask a follow-up, or type @ for public MCPs…"
+                    : "Ask a question, or type @ for public MCPs…"
                 }
                 disabled={running}
-                onChange={(event) => { setQuestion(event.target.value); }}
+                onChange={(event) => {
+                  setQuestion(event.target.value);
+                  syncMentionFromTextarea(event.target);
+                }}
+                onSelect={(event) => {
+                  syncMentionFromTextarea(event.currentTarget);
+                }}
+                onClick={(event) => {
+                  syncMentionFromTextarea(event.currentTarget);
+                }}
+                onBlur={() => {
+                  setMention(null);
+                }}
                 onKeyDown={(event) => {
+                  if (mentionOpen) {
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      if (mentionMatches.length > 0) {
+                        setMentionActiveIndex((activeMentionIndex + 1) % mentionMatches.length);
+                      }
+                      return;
+                    }
+                    if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      if (mentionMatches.length > 0) {
+                        setMentionActiveIndex(
+                          (activeMentionIndex - 1 + mentionMatches.length) %
+                            mentionMatches.length,
+                        );
+                      }
+                      return;
+                    }
+                    if (event.key === "Tab" && !event.shiftKey) {
+                      if (activeMention !== undefined) {
+                        event.preventDefault();
+                        selectMcpMention(activeMention);
+                      }
+                      return;
+                    }
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      if (activeMention !== undefined) selectMcpMention(activeMention);
+                      return;
+                    }
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      setDismissedMentionKey(mentionKey);
+                      return;
+                    }
+                  }
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     if (!running && question.trim() !== "" && configIssue === null) {
@@ -1841,6 +2172,16 @@ export function AskPanel(props: LabPanelProps) {
                         {cluster.name}
                       </span>
                     ))}
+                </div>
+              )}
+              {(activeChat.mcpConnectorIds?.length ?? 0) > 0 && (
+                <div className="lab-note-row">
+                  <span className="lab-badge">MCP</span>
+                  {publicMcpConnectorsForIds(activeChat.mcpConnectorIds ?? []).map((connector) => (
+                    <span key={connector.id} className="lab-chip" title={connector.askHint}>
+                      {connector.name}
+                    </span>
+                  ))}
                 </div>
               )}
               {(activeChat.contextClusterIds?.length ?? 0) > 0 && (
@@ -2040,6 +2381,9 @@ export function AskPanel(props: LabPanelProps) {
           selectedClusterIds={selectedClusterIds}
           onToggleCluster={toggleCluster}
           onClearClusters={clearClusters}
+          mcpConnectorIds={selectedMcpIds}
+          onToggleMcpConnector={toggleMcpConnector}
+          onClearMcpConnectors={clearMcpConnectors}
           chats={sortedChats}
           activeChatId={activeChat?.id ?? null}
           contextChatIds={contextChatIds}
@@ -2066,10 +2410,14 @@ export function AskPanel(props: LabPanelProps) {
           onClose={() => {
             setEvidenceNumber(null);
           }}
-          onOpenSource={(passage) => {
-            setEvidenceNumber(null);
-            onOpenPassage(passage);
-          }}
+          {...(evidenceIsMcp
+            ? {}
+            : {
+                onOpenSource: (passage: RetrievedPassage) => {
+                  setEvidenceNumber(null);
+                  onOpenPassage(passage);
+                },
+              })}
         />
       )}
       {pendingPlan !== null && (
@@ -2078,11 +2426,15 @@ export function AskPanel(props: LabPanelProps) {
           plannedQueries={pendingPlan.plan.queries}
           {...(pendingPlan.plan.step !== undefined ? { planStep: pendingPlan.plan.step } : {})}
           aiConfig={aiForRequests}
-          scopeLabel={
+          scopeLabel={`${
             selectedClusters.length > 0
               ? `${selectedClusters.length} cluster${selectedClusters.length === 1 ? "" : "s"} · ${selectedClusterSourceIds.length} file${selectedClusterSourceIds.length === 1 ? "" : "s"}`
               : `${sourceCount} indexed source${sourceCount === 1 ? "" : "s"}`
-          }
+          }${
+            selectedMcpConnectors.length > 0
+              ? ` · ${selectedMcpConnectors.length} MCP${selectedMcpConnectors.length === 1 ? "" : "s"}`
+              : ""
+          }`}
           webSearch={webSearch}
           webSearchAvailable={webSearchAvailable}
           onCancel={() => {

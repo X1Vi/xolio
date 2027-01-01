@@ -72,6 +72,26 @@ export const Brain = createIcon(
     <path d="M14.5 4A3 3 0 0 1 18 6.7 3.2 3.2 0 0 1 20 12a3.2 3.2 0 0 1-2 5.2 3.1 3.1 0 0 1-3.5 2.8c-1.4 0-2.5-.8-2.5-2V6c0-1.2 1.1-2 2.5-2Z" />
   </>,
 );
+export const AtSign = createIcon(
+  <>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+  </>,
+);
+export const ExternalLink = createIcon(
+  <>
+    <path d="M15 3h6v6" />
+    <path d="M10 14 21 3" />
+    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+  </>,
+);
+export const Globe = createIcon(
+  <>
+    {circle}
+    <path d="M2 12h20" />
+    <path d="M12 3a15 15 0 0 1 4 9 15 15 0 0 1-4 9 15 15 0 0 1-4-9 15 15 0 0 1 4-9Z" />
+  </>,
+);
 export const Check = createIcon(<path d="M20 6 9 17l-5-5" />);
 export const CheckCircle2 = createIcon(
   <>

@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, History, Layers3, Search, SlidersHorizontal, Sparkles, X } from "./icons";
+import {
+  Check,
+  Globe,
+  History,
+  Layers3,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "./icons";
 import type { AgentMode } from "../context/agents";
 import type { ChatRecord } from "../context/desktopStore";
+import {
+  PUBLIC_MCP_CONNECTORS,
+  publicMcpConnectorsForIds,
+} from "../context/mcp/catalog";
 import type { Cluster, EngineKind } from "../context/types";
 import {
   DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
@@ -56,6 +69,9 @@ interface AskOptionsModalProps {
   readonly selectedClusterIds: readonly string[];
   readonly onToggleCluster: (clusterId: string) => void;
   readonly onClearClusters: () => void;
+  readonly mcpConnectorIds: readonly string[];
+  readonly onToggleMcpConnector: (connectorId: string) => void;
+  readonly onClearMcpConnectors: () => void;
   readonly chats: readonly ChatRecord[];
   readonly activeChatId: string | null;
   readonly contextChatIds: readonly string[];
@@ -90,6 +106,9 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
     selectedClusterIds,
     onToggleCluster,
     onClearClusters,
+    mcpConnectorIds,
+    onToggleMcpConnector,
+    onClearMcpConnectors,
     chats,
     activeChatId,
     contextChatIds,
@@ -157,6 +176,10 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
     [selectedClusters],
   );
   const selectedMode = MODE_OPTIONS.find((option) => option.value === mode) ?? MODE_OPTIONS[0];
+  const selectedMcpConnectors = useMemo(
+    () => publicMcpConnectorsForIds(mcpConnectorIds),
+    [mcpConnectorIds],
+  );
 
   useEffect(() => {
     const previousFocus =
@@ -336,6 +359,67 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                     }}
                   />
                 </label>
+              </section>
+
+              <section className="lab-options-section" aria-label="Public MCP connectors">
+                <div className="lab-options-section-head">
+                  <span className="lab-options-section-title">
+                    <Globe size={14} /> Public MCP connectors
+                  </span>
+                  <span className="lab-muted lab-small">
+                    {selectedMcpConnectors.length === 0
+                      ? "Off · free · no auth"
+                      : `${selectedMcpConnectors.length} selected · free · no auth`}
+                  </span>
+                </div>
+                <p className="lab-muted lab-small lab-options-hint">
+                  Selected connectors run read-only tools on public data for your next question.
+                  You can also type <code>@</code> in the question box to pick one inline.
+                </p>
+                {selectedMcpConnectors.length > 0 && (
+                  <button
+                    type="button"
+                    className="lab-link-btn lab-options-clear"
+                    disabled={running}
+                    onClick={onClearMcpConnectors}
+                  >
+                    Turn off all MCPs
+                  </button>
+                )}
+                <div
+                  className="lab-options-mcp-list"
+                  role="group"
+                  aria-label="Public MCP connectors to use for Ask"
+                >
+                  {PUBLIC_MCP_CONNECTORS.map((connector) => {
+                    const selected = mcpConnectorIds.includes(connector.id);
+                    return (
+                      <button
+                        key={connector.id}
+                        type="button"
+                        className={`lab-options-mcp ${selected ? "is-active" : ""}`}
+                        aria-pressed={selected}
+                        disabled={running}
+                        title={`${connector.name} — ${connector.summary}`}
+                        onClick={() => {
+                          onToggleMcpConnector(connector.id);
+                        }}
+                      >
+                        <span
+                          className="lab-options-cluster-mark lab-options-mcp-mark"
+                          aria-hidden
+                        >
+                          {selected ? <Check size={12} /> : null}
+                        </span>
+                        <span className="lab-options-mcp-copy">
+                          <span className="lab-options-mcp-name">{connector.name}</span>
+                          <span className="lab-options-mcp-hint">{connector.askHint}</span>
+                        </span>
+                        <span className="lab-options-mcp-cat">{connector.category}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </section>
             </div>
 
@@ -636,6 +720,9 @@ export function AskOptionsModal(props: AskOptionsModalProps) {
                   : effectiveContextClusters.map((cluster) => cluster.name).join(", ")}
               </>
             )}
+            {selectedMcpConnectors.length > 0
+              ? ` · ${selectedMcpConnectors.length} MCP${selectedMcpConnectors.length === 1 ? "" : "s"}`
+              : ""}
           </span>
           <button
             type="button"

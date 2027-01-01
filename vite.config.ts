@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 import { handleLinkFetch } from './src/context/server/linkFetch';
 import { handleMekoProxy } from './src/context/server/mekoProxy';
 import { handleOpenCodeProxy } from './src/context/server/opencodeProxy';
+import { handlePublicMcpRequest } from './src/context/server/publicMcpProxy';
 
 // Minimal Node HTTP shapes for the Vite middleware. Node's global types are
 // intentionally not part of this project's tsconfig.
@@ -168,7 +169,9 @@ export default defineConfig({
               }
               return;
             }
-            if (!requestUrl.startsWith('/api/context/meko/')) {
+            const isMekoProxy = requestUrl.startsWith('/api/context/meko/');
+            const isPublicMcpProxy = requestUrl.startsWith('/api/context/mcp/');
+            if (!isMekoProxy && !isPublicMcpProxy) {
               next();
               return;
             }
@@ -203,7 +206,12 @@ export default defineConfig({
                 headers,
                 ...(hasBody ? { body: new Blob(chunks) } : {}),
               });
-              const response = await handleMekoProxy(request, url);
+              const response = isMekoProxy
+                ? await handleMekoProxy(request, url)
+                : await handlePublicMcpRequest(
+                    request,
+                    decodeURIComponent(url.pathname.slice('/api/context/mcp/'.length)),
+                  );
               if (response === null) {
                 next();
                 return;
@@ -214,14 +222,14 @@ export default defineConfig({
               });
               res.end(new Uint8Array(await response.arrayBuffer()));
             } catch (cause) {
-              server.config.logger.error(`Meko dev proxy failed: ${String(cause)}`);
+              server.config.logger.error(`Context dev proxy failed: ${String(cause)}`);
               res.statusCode = 502;
               res.setHeader('Content-Type', 'application/json');
               res.end(
                 new TextEncoder().encode(
                   JSON.stringify({
                     data: null,
-                    error: { code: 'UPSTREAM_ERROR', message: 'Meko dev proxy failed.' },
+                    error: { code: 'UPSTREAM_ERROR', message: 'Context dev proxy failed.' },
                   }),
                 ),
               );

@@ -8,7 +8,13 @@ vi.mock("../context/llm", async (importOriginal) => {
 import { formatReviewMarkdown, parseAgentReview, runAgents, verifyAnswer } from "../context/agents";
 import { callLlm } from "../context/llm";
 import type { AiConfig } from "../ai/types";
-import type { ContextEngine, MemoryItem, RetrievedPassage, SourceRef } from "../context/types";
+import type {
+  ContextEngine,
+  MemoryItem,
+  RetrievedPassage,
+  SourceRef,
+  TraceStep,
+} from "../context/types";
 import type { LlmCallOptions } from "../context/llm";
 
 const aiConfig: AiConfig = {
@@ -596,6 +602,81 @@ describe("agent pipeline reliability and retrieval tuning", () => {
       usedInAnswer: false,
     });
     expect(result.step.refs).toHaveLength(1);
+  });
+
+  it("includes selected public MCP passages and trace steps in direct and team runs", async () => {
+    const mcpRef: SourceRef = {
+      sourceId: "mcp:context7",
+      sourceTitle: "Context7 (public MCP)",
+      chapter: 0,
+      chapterTitle: "Library docs",
+      section: "resolve-library-id → query-docs · /websites/tanstack_start",
+      label: "MCP · Context7",
+    };
+    const mcpPassage: RetrievedPassage = {
+      text: "TanStack Query mutations guide: useMutation updates and invalidates queries.",
+      ref: mcpRef,
+      score: 1,
+      sourceId: "mcp:context7",
+      chunkId: "mcp:context7:query-docs",
+    };
+    const mcpStep: TraceStep = {
+      id: "step_mcp_context7",
+      agent: "system",
+      action: "mcp",
+      engine: "native",
+      inputTokens: 0,
+      outputTokens: 0,
+      latencyMs: 42,
+      refs: [mcpRef],
+      memoryIds: [],
+      remoteCalls: 1,
+      detail: "Context7 · resolve-library-id → query-docs · /websites/tanstack_start",
+      text: mcpPassage.text,
+      usedInAnswer: true,
+    };
+
+    mockedCallLlm.mockClear();
+    const direct = await runAgents({
+      question: "How do mutations work?",
+      mode: "tutor",
+      engine: recordingEngine([]),
+      aiConfig,
+      sessionId: "session-mcp-direct",
+      useMemory: false,
+      mcpPassages: [mcpPassage],
+      mcpSteps: [mcpStep],
+    });
+    const directCall = callsByRole("Tutor")[0];
+    expect(directCall?.prompt).toContain("[1] Context7 (public MCP) — MCP · Context7");
+    expect(directCall?.prompt).toContain("TanStack Query mutations guide");
+    expect(directCall?.system).toContain(
+      "Selected public MCP connectors are included in SOURCE PASSAGES",
+    );
+    expect(direct.passages.map((passage) => passage.sourceId)).toEqual([
+      "mcp:context7",
+      "src:test",
+    ]);
+    expect(direct.steps[0]).toEqual(mcpStep);
+    expect(direct.steps.some((step) => step.action === "retrieve")).toBe(true);
+
+    mockedCallLlm.mockClear();
+    const team = await runAgents({
+      question: "How do mutations work?",
+      mode: "team",
+      engine: recordingEngine([]),
+      aiConfig,
+      sessionId: "session-mcp-team",
+      useMemory: false,
+      mcpPassages: [mcpPassage],
+      mcpSteps: [mcpStep],
+    });
+    expect(callsByRole("Researcher")[0]?.prompt).toContain("TanStack Query mutations guide");
+    expect(callsByRole("Tutor")[0]?.prompt).toContain("TanStack Query mutations guide");
+    expect(callsByRole("Examiner")[0]?.prompt).toContain("TanStack Query mutations guide");
+    expect(callsByRole("Tutor")[0]?.system).toContain("public MCP connectors");
+    expect(team.passages.map((passage) => passage.sourceId)).toContain("mcp:context7");
+    expect(team.steps[0]).toEqual(mcpStep);
   });
 
   it("parses structured reviews from JSON, fences, or plain text", () => {

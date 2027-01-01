@@ -27,6 +27,8 @@ export interface ChatRecord extends AgentRunResult {
   readonly sourceIds?: readonly string[];
   readonly clusterIds?: readonly string[];
   readonly webSearch?: boolean;
+  /** Public MCP connector ids selected for this question via @ mention or Options. */
+  readonly mcpConnectorIds?: readonly string[];
   /** Earlier turns in the same conversation thread supplied as context for this question. */
   readonly history?: readonly ChatTurn[];
   /** Saved chats (auto from the same clusters + manual picks) used as context for this question. */

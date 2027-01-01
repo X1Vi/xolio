@@ -11,10 +11,14 @@ function safeSlug(value: string): string {
 }
 
 export function chatToMarkdown(chat: ChatRecord): string {
+  const mcpLabel =
+    chat.mcpConnectorIds !== undefined && chat.mcpConnectorIds.length > 0
+      ? ` · MCP: ${chat.mcpConnectorIds.join(", ")}`
+      : '';
   const lines = [
     `# ${chat.question.trim()}`,
     "",
-    `> ${new Date(chat.createdAt).toLocaleString()} · ${chat.engine} context · ${chat.mode} agent mode`,
+    `> ${new Date(chat.createdAt).toLocaleString()} · ${chat.engine} context · ${chat.mode} agent mode${mcpLabel}`,
     "",
     "## Answer",
     "",

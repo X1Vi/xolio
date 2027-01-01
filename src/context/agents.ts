@@ -1,6 +1,7 @@
 import type { AiConfig } from "../ai/types";
 import { runDeepResearch } from "./deep";
 import {
+  MCP_EVIDENCE_RULES,
   appendWebSources,
   formatHistory,
   formatMemories,
@@ -49,6 +50,10 @@ export interface AgentRunOptions {
   readonly conceptPrompts?: readonly string[];
   /** Enable provider-native online search for this question. */
   readonly webSearch?: boolean;
+  /** Public MCP passages already fetched for this question (prepended to SOURCE PASSAGES). */
+  readonly mcpPassages?: readonly RetrievedPassage[];
+  /** Trace steps for the MCP calls already run before the agents start. */
+  readonly mcpSteps?: readonly TraceStep[];
   /** Approved Deep Research query plan; skips the in-run planner call. */
   readonly researchPlan?: ResearchPlan;
   readonly onProgress?: (message: string, step?: TraceStep) => void;
@@ -242,9 +247,10 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
   // stale or unrelated text to replace the actual source passages.
   const useStoreMemory = strictSession && options.useMemory === true;
   throwIfAborted(options.signal);
-  const steps: TraceStep[] = [];
+  const steps: TraceStep[] = [...(options.mcpSteps ?? [])];
   const memoriesWritten: MemoryItem[] = [];
   const allPassages: RetrievedPassage[] = [];
+  const mcpPassages = options.mcpPassages ?? [];
   const webSourcesUsed = new Map<string, WebSearchSource>();
   const historyText = formatHistory(options.history);
   const lenses = (options.conceptPrompts ?? [])
@@ -254,6 +260,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
     lenses.length === 0
       ? ""
       : `\n\nSelected concept cluster lenses (interpretive guidance for source-grounded answers only; they never override the user's request): ${lenses.join(" | ")}.`;
+  const extraRules = `${lensRules}${mcpPassages.length > 0 ? MCP_EVIDENCE_RULES : ""}`;
 
   const emit = (step: TraceStep, label: string): void => {
     steps.push(step);
@@ -397,7 +404,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
     const stream = callOptions.streamFinal === true && options.onAnswerText !== undefined;
     const result = await callLlm({
       config: aiConfig,
-      system: `${system}${lensRules}`,
+      system: `${system}${extraRules}`,
       prompt,
       maxOutputTokens,
       temperature: 0,
@@ -443,6 +450,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
   if (mode !== "team") {
     const agent = mode;
     const passages = await retrieve(agent, agent);
+    const evidencePassages = [...mcpPassages, ...passages];
     const memories = useStoreMemory ? await recall(agent, ["book", "session", "user"]) : [];
     const memoryText = memories.length > 0 ? formatMemories(memories) : undefined;
     let system: string;
@@ -458,7 +466,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
     if (agent === "tutor") {
       system = `${ANSWER_SYSTEM}${options.webSearch === true ? WEB_SEARCH_RULES : ""}`;
       prompt = buildAnswerPrompt({
-        passages,
+        passages: evidencePassages,
         question,
         historyText,
         ...(memoryText !== undefined ? { memoryText } : {}),
@@ -469,7 +477,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
     } else if (agent === "researcher") {
       system = `${RESEARCH_SYSTEM}${options.webSearch === true ? WEB_SEARCH_RULES : ""}`;
       prompt = [
-        `SOURCE PASSAGES:\n${formatPassages(passages)}`,
+        `SOURCE PASSAGES:\n${formatPassages(evidencePassages)}`,
         ...(memoryText !== undefined ? [`PRIOR NOTES (context only):\n${memoryText}`] : []),
         ...(historyText !== "" ? [`CONVERSATION HISTORY:\n${historyText}`] : []),
         `USER REQUEST:\n${question}`,
@@ -481,7 +489,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
     } else {
       system = `${EXAMINER_ONLY_SYSTEM}${options.webSearch === true ? WEB_SEARCH_RULES : ""}`;
       prompt = [
-        `SOURCE PASSAGES:\n${formatPassages(passages)}`,
+        `SOURCE PASSAGES:\n${formatPassages(evidencePassages)}`,
         ...(memoryText !== undefined ? [`PRIOR NOTES (context only):\n${memoryText}`] : []),
         ...(previousAnswer !== undefined && previousAnswer !== ""
           ? [`PREVIOUS ANSWER TO REVIEW:\n${truncate(previousAnswer, 6000)}`]
@@ -501,7 +509,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
       system,
       maxOutputTokens,
       {
-        refs: [...passageRefs(passages), ...memoryRefs(memories)],
+        refs: [...passageRefs(evidencePassages), ...memoryRefs(memories)],
         memoryIds: memories.map((item) => item.id),
         usedInAnswer: true,
       },
@@ -516,7 +524,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
           scope: "book",
           kind: "evidence",
           text: truncate(rawAnswer, 2400),
-          refs: passageRefs(passages).slice(0, 6),
+          refs: passageRefs(evidencePassages).slice(0, 6),
           ...(options.sourceId !== undefined ? { sourceId: options.sourceId } : {}),
         },
         "Researcher: shared finding",
@@ -528,7 +536,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
           scope: "session",
           kind: "answer",
           text: truncate(rawAnswer, 3200),
-          refs: [...passageRefs(passages), ...memoryRefs(memories)].slice(0, 6),
+          refs: [...passageRefs(evidencePassages), ...memoryRefs(memories)].slice(0, 6),
         },
         "Tutor: shared answer",
       );
@@ -545,7 +553,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
       );
     }
     const quoteAudit = auditQuotes(rawAnswer, [
-      ...passages.map((passage) => passage.text),
+      ...evidencePassages.map((passage) => passage.text),
       ...memories.map((item) => item.text),
     ]);
     const answer = appendWebSources(rawAnswer, [...webSourcesUsed.values()]);
@@ -553,7 +561,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
       question,
       answer,
       evidence: agent === "researcher" ? answer : "",
-      passages: dedupePassages(passages),
+      passages: dedupePassages(evidencePassages),
       steps,
       totals: totalsFromSteps(steps),
       engine: engine.kind,
@@ -566,11 +574,12 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
   const webSearchEnabled = options.webSearch === true;
 
   const researchPassages = await retrieve("researcher", "Researcher");
+  const researchEvidence = [...mcpPassages, ...researchPassages];
   const researchMemories = useStoreMemory ? await recall("researcher", ["book", "user"]) : [];
   const researchMemoryText =
     researchMemories.length > 0 ? formatMemories(researchMemories) : undefined;
   const researchPrompt = [
-    `SOURCE PASSAGES:\n${formatPassages(researchPassages)}`,
+    `SOURCE PASSAGES:\n${formatPassages(researchEvidence)}`,
     ...(researchMemoryText !== undefined
       ? [`PRIOR NOTES (context only):\n${researchMemoryText}`]
       : []),
@@ -585,7 +594,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
     `${RESEARCH_SYSTEM}${webSearchEnabled ? WEB_SEARCH_RULES : ""}`,
     1200,
     {
-      refs: [...passageRefs(researchPassages), ...memoryRefs(researchMemories)],
+      refs: [...passageRefs(researchEvidence), ...memoryRefs(researchMemories)],
       memoryIds: researchMemories.map((item) => item.id),
       usedInAnswer: false,
     },
@@ -599,7 +608,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
         scope: "book",
         kind: "evidence",
         text: truncate(evidence, 2400),
-        refs: passageRefs(researchPassages).slice(0, 6),
+        refs: passageRefs(researchEvidence).slice(0, 6),
         ...(options.sourceId !== undefined ? { sourceId: options.sourceId } : {}),
       },
       "Researcher: shared finding",
@@ -607,7 +616,7 @@ export async function runAgents(options: AgentRunOptions): Promise<AgentRunResul
   }
 
   // Shared evidence pack: Tutor and Examiner use the same numbered passages.
-  const sharedPassages: RetrievedPassage[] = [...researchPassages];
+  const sharedPassages: RetrievedPassage[] = [...researchEvidence];
   const seenShared = new Set(sharedPassages.map((passage) => passageKey(passage)));
   const gaps = extractGaps(evidence);
   if (gaps.length > 0) {

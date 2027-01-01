@@ -7190,3 +7190,479 @@
     font-size: 0.85rem;
   }
 }
+
+/* ── Free public MCP connectors (settings inspector, Options, and Ask) ───── */
+
+.lab-mcp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.lab-mcp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--lab-border);
+  border-radius: var(--lab-radius-sm);
+  background: color-mix(in srgb, var(--lab-bg) 25%, var(--lab-panel));
+}
+
+.lab-mcp-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.lab-mcp-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.lab-mcp-card-title h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.lab-mcp-meta {
+  color: var(--lab-muted);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.lab-mcp-summary {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.5;
+}
+
+.lab-mcp-card p {
+  margin: 0;
+}
+
+.lab-mcp-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.76rem;
+}
+
+.lab-mcp-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  text-decoration: none;
+}
+
+.lab-mcp-links a:hover {
+  text-decoration: underline;
+}
+
+.lab-mcp-endpoint {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--lab-muted);
+  font-size: 0.72rem;
+}
+
+.lab-mcp-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-mcp-tools li {
+  padding: 0.42rem 0.5rem;
+  border: 1px solid var(--lab-border);
+  border-radius: 8px;
+  background: var(--lab-panel);
+  color: var(--lab-muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lab-mcp-tools code {
+  color: var(--lab-text);
+  font-weight: 700;
+}
+
+.lab-mcp-runner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--lab-border);
+}
+
+.lab-mcp-card .lab-alert {
+  margin: 0;
+}
+
+.lab-mcp-card .lab-field {
+  margin-top: 0;
+}
+
+.lab-mcp-card textarea {
+  font-family: var(--lab-mono);
+  font-size: 0.76rem;
+}
+
+.lab-mcp-output {
+  max-height: 22rem;
+  margin: 0.4rem 0;
+  padding: 0.65rem 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--lab-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--lab-bg) 55%, var(--lab-panel));
+  color: var(--lab-text);
+  font-family: var(--lab-mono);
+  font-size: 0.74rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lab-options-mcp-list {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 15.5rem;
+  padding-right: 0.15rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lab-options-mcp {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.48rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--lab-text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.lab-options-mcp:hover:not(:disabled) {
+  border-color: var(--lab-border);
+  background: var(--lab-panel);
+}
+
+.lab-options-mcp.is-active {
+  border-color: color-mix(in srgb, var(--lab-accent) 55%, var(--lab-border));
+  background: color-mix(in srgb, var(--lab-accent) 8%, var(--lab-panel));
+}
+
+.lab-options-mcp.is-active .lab-options-mcp-mark {
+  border-color: var(--lab-accent);
+  background: var(--lab-accent);
+}
+
+.lab-options-mcp:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.lab-options-mcp-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.lab-options-mcp-name {
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.lab-options-mcp.is-active .lab-options-mcp-name {
+  color: var(--lab-accent);
+}
+
+.lab-options-mcp-hint {
+  color: var(--lab-muted);
+  font-size: 0.67rem;
+  line-height: 1.35;
+}
+
+.lab-options-mcp-cat {
+  flex: 0 0 auto;
+  padding-top: 0.08rem;
+  color: var(--lab-muted);
+  font-size: 0.63rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* ── Ask: @ mentions and selected public MCP connectors ──────────────────── */
+.lab-chat-composer {
+  position: relative;
+}
+
+.lab-mcp-mention-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 0.5rem);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  width: min(30rem, 100%);
+  max-height: min(22rem, 55dvh);
+  padding: 0.35rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--lab-accent) 38%, var(--lab-border));
+  border-radius: 12px;
+  background: var(--lab-panel);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 28%);
+}
+
+.lab-mcp-mention-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.12rem 0.22rem 0.28rem;
+}
+
+.lab-mcp-mention-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  color: var(--lab-muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lab-mcp-mention-head-hint {
+  color: var(--lab-muted);
+  font-size: 0.62rem;
+  white-space: nowrap;
+}
+
+.lab-mcp-mention-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.48rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--lab-text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.lab-mcp-mention-item.is-active {
+  border-color: color-mix(in srgb, var(--lab-accent) 55%, var(--lab-border));
+  background: color-mix(in srgb, var(--lab-accent) 10%, var(--lab-panel));
+}
+
+.lab-mcp-mention-icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--lab-accent) 13%, var(--lab-panel));
+  color: var(--lab-accent);
+}
+
+.lab-mcp-mention-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.lab-mcp-mention-name {
+  font-size: 0.82rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.lab-mcp-mention-meta {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--lab-muted);
+  font-size: 0.68rem;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.lab-mcp-highlight {
+  padding: 0 0.12em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lab-accent) 28%, transparent);
+  color: var(--lab-text);
+  font-weight: inherit;
+}
+
+.lab-mcp-mention-side {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+}
+
+.lab-mcp-mention-id {
+  color: var(--lab-muted);
+  font-family: var(--lab-mono);
+  font-size: 0.6rem;
+  white-space: nowrap;
+}
+
+.lab-mcp-mention-check {
+  color: var(--lab-accent);
+}
+
+.lab-mcp-mention-empty {
+  margin: 0.15rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px dashed var(--lab-border);
+  border-radius: 8px;
+  color: var(--lab-muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.lab-mcp-composer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.32rem;
+  padding: 0 0.05rem;
+}
+
+.lab-mcp-composer-label {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.18rem;
+  padding-top: 0.16rem;
+  color: var(--lab-accent);
+  font-size: 0.61rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lab-mcp-composer-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.lab-mcp-composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.22rem 0.12rem 0.42rem;
+  border: 1px solid color-mix(in srgb, var(--lab-accent) 32%, var(--lab-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lab-accent) 8%, var(--lab-panel));
+  color: var(--lab-text);
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.15;
+}
+
+.lab-mcp-composer-chip > svg {
+  color: var(--lab-accent);
+}
+
+.lab-mcp-composer-chip-remove {
+  display: inline-grid;
+  width: 1.05rem;
+  height: 1.05rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--lab-muted);
+  cursor: pointer;
+}
+
+.lab-mcp-composer-chip-remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lab-accent) 18%, transparent);
+  color: var(--lab-accent);
+}
+
+.lab-mcp-composer-chip-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.lab-chat-user-mcp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.38rem;
+}
+
+.lab-chat-user-mcp-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  color: var(--lab-accent);
+  font-size: 0.6rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lab-chat-user-mcp {
+  padding: 0.1rem 0.42rem;
+  font-size: 0.63rem;
+}
+
+@media (max-width: 640px) {
+  .lab-mcp-mention-menu {
+    width: 100%;
+    max-height: 45dvh;
+  }
+
+  .lab-mcp-mention-head-hint {
+    display: none;
+  }
+
+  .lab-mcp-mention-meta {
+    -webkit-line-clamp: 1;
+  }
+}

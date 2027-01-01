@@ -18,6 +18,7 @@ function formatScore(score: number): string {
 
 export function CitationEvidenceModal(props: CitationEvidenceModalProps) {
   const { number, passage, onClose, onOpenSource } = props;
+  const isMcp = passage.ref.sourceId.startsWith('mcp:');
   const [copied, setCopied] = useState(false);
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -95,8 +96,9 @@ export function CitationEvidenceModal(props: CitationEvidenceModalProps) {
         </header>
         <div className="lab-evidence-body">
           <p className="lab-evidence-note">
-            This is the passage retrieved for citation [{number}]. Check that it actually supports
-            the claim before relying on the answer.
+            {isMcp
+              ? `This public MCP passage was returned for citation [${number}]. Treat external MCP output as untrusted reference data and check it before relying on the claim.`
+              : `This is the passage retrieved for citation [${number}]. Check that it actually supports the claim before relying on the answer.`}
           </p>
           <blockquote className="lab-evidence-quote">
             <MarkdownText text={passage.text} className="lab-markdown" />

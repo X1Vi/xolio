@@ -25,6 +25,9 @@ function renderModal(overrides: Partial<Parameters<typeof AskOptionsModal>[0]> =
     selectedClusterIds: [],
     onToggleCluster: vi.fn(),
     onClearClusters: vi.fn(),
+    mcpConnectorIds: [],
+    onToggleMcpConnector: vi.fn(),
+    onClearMcpConnectors: vi.fn(),
     chats: [],
     activeChatId: null,
     contextChatIds: [],
@@ -60,6 +63,7 @@ describe("AskOptionsModal", () => {
     expect(screen.getByText("Strategy")).toBeInTheDocument();
     expect(screen.getByText(/Answer through the lens of planning/)).toBeInTheDocument();
     expect(screen.getByText(/Previous chat context/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Public MCP connectors" })).toBeInTheDocument();
   });
 
   it("reports mode, cluster, web-search, and close actions", () => {
@@ -75,6 +79,47 @@ describe("AskOptionsModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(props.onClose).toHaveBeenCalled();
+  });
+
+  it("toggles public MCP connectors from Options", () => {
+    const props = renderModal();
+    const mcpRegion = screen.getByRole("region", { name: "Public MCP connectors" });
+    expect(within(mcpRegion).getByText("Off · free · no auth")).toBeInTheDocument();
+    fireEvent.click(within(mcpRegion).getByRole("button", { name: /DeepWiki/ }));
+    expect(props.onToggleMcpConnector).toHaveBeenCalledWith("deepwiki");
+    fireEvent.click(within(mcpRegion).getByRole("button", { name: /Context7/ }));
+    expect(props.onToggleMcpConnector).toHaveBeenCalledWith("context7");
+    expect(
+      within(within(mcpRegion).getByRole("button", { name: /DeepWiki/ })).getByText(
+        /Include a public owner\/repo/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(within(mcpRegion).getByRole("button", { name: /Context7/ })).getByText(
+        /Ask about a library or framework/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows selected MCP connectors as active, counts them in the summary, and clears them", () => {
+    const props = renderModal({ mcpConnectorIds: ["deepwiki", "context7"] });
+    const mcpRegion = screen.getByRole("region", { name: "Public MCP connectors" });
+    expect(within(mcpRegion).getByText("2 selected · free · no auth")).toBeInTheDocument();
+    expect(within(mcpRegion).getByRole("button", { name: /DeepWiki/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(mcpRegion).getByRole("button", { name: /Context7/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(mcpRegion).getByRole("button", { name: /GitMCP/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByText(/2 MCPs/)).toBeInTheDocument();
+    fireEvent.click(within(mcpRegion).getByRole("button", { name: "Turn off all MCPs" }));
+    expect(props.onClearMcpConnectors).toHaveBeenCalledTimes(1);
   });
 
   it("shows selected clusters with a clear action and disabled controls while running", () => {

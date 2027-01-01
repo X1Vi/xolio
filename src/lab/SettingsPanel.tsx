@@ -37,6 +37,7 @@ import { MIN_VAULT_PASSPHRASE_LENGTH, type VaultPayload } from "../ai/vault";
 import { formatUsd } from "../context/trace";
 import { downloadText, formatMs } from "./format";
 import type { LabPanelProps } from "./panelTypes";
+import { PublicMcpPanel } from "./PublicMcpPanel";
 
 type TestStatus = "idle" | "testing" | "ok" | "error";
 type VaultFormMode = "closed" | "unlock" | "save" | "update";
@@ -735,6 +736,8 @@ export function SettingsPanel(props: LabPanelProps) {
           Individual runs can still pick either engine in the Ask tab; this setting is the default.
         </p>
       </section>
+
+      <PublicMcpPanel />
 
       <section className="lab-card">
         <div className="lab-card-head">

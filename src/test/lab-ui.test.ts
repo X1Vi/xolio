@@ -121,6 +121,7 @@ describe("Lab UI helpers", () => {
       holdClusterContext: false,
       clusterContextLimit: 12,
       webSearch: true,
+      mcpConnectorIds: ["bogus", "context7", "deepwiki", "context7"],
     });
     const loaded = loadLabUiState();
     expect(loaded.lastChatId).toBe("chat-9");
@@ -135,6 +136,7 @@ describe("Lab UI helpers", () => {
     expect(loaded.holdClusterContext).toBe(false);
     expect(loaded.clusterContextLimit).toBe(12);
     expect(loaded.webSearch).toBe(true);
+    expect(loaded.mcpConnectorIds).toEqual(["deepwiki", "context7"]);
     window.localStorage.clear();
   });
 

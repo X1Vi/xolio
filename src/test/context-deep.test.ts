@@ -9,7 +9,12 @@ import { runAgents } from "../context/agents";
 import { draftResearchPlan, parseResearchQueries } from "../context/deep";
 import { callLlm, type LlmCallOptions } from "../context/llm";
 import type { AiConfig } from "../ai/types";
-import type { ContextEngine, RetrievedPassage, SourceRef } from "../context/types";
+import type {
+  ContextEngine,
+  RetrievedPassage,
+  SourceRef,
+  TraceStep,
+} from "../context/types";
 
 const aiConfig: AiConfig = {
   providerId: "deepseek",
@@ -365,6 +370,58 @@ describe("deep research mode", () => {
     expect(result.steps[0]?.action).toBe("plan");
     expect(result.steps[0]?.inputTokens).toBe(10);
     expect(result.answer).toContain("Final answer");
+  });
+
+  it("prepends selected public MCP evidence and trace steps to deep research", async () => {
+    const mcpRef: SourceRef = {
+      sourceId: "mcp:context7",
+      sourceTitle: "Context7 (public MCP)",
+      chapter: 0,
+      chapterTitle: "Library docs",
+      section: "resolve-library-id → query-docs · /websites/tanstack_start",
+      label: "MCP · Context7",
+    };
+    const mcpPassage: RetrievedPassage = {
+      text: "TanStack Query mutations guide: useMutation updates cached queries.",
+      ref: mcpRef,
+      score: 1,
+      sourceId: "mcp:context7",
+      chunkId: "mcp:context7:query-docs",
+    };
+    const mcpStep: TraceStep = {
+      id: "step_mcp_context7",
+      agent: "system",
+      action: "mcp",
+      engine: "native",
+      inputTokens: 0,
+      outputTokens: 0,
+      latencyMs: 18,
+      refs: [mcpRef],
+      memoryIds: [],
+      remoteCalls: 1,
+      detail: "Context7 · resolve-library-id → query-docs · /websites/tanstack_start",
+      text: mcpPassage.text,
+      usedInAnswer: true,
+    };
+    const result = await runAgents({
+      question: QUESTION,
+      mode: "deep",
+      engine: deepEngine({ queries: [], retrieveCalls: [] }),
+      aiConfig,
+      sessionId: "deep-mcp",
+      mcpPassages: [mcpPassage],
+      mcpSteps: [mcpStep],
+    });
+    const calls = callsByKind();
+    expect(calls.dossier[0]?.prompt).toContain("[1] Context7 (public MCP) — MCP · Context7");
+    expect(calls.dossier[0]?.prompt).toContain("TanStack Query mutations guide");
+    expect(calls.dossier[0]?.system).toContain(
+      "Selected public MCP connectors are included in SOURCE PASSAGES",
+    );
+    expect(calls.answer[0]?.prompt).toContain("TanStack Query mutations guide");
+    expect(result.passages[0]?.sourceId).toBe("mcp:context7");
+    expect(result.passages.some((passage) => passage.sourceId === "src:guide")).toBe(true);
+    expect(result.steps[0]).toEqual(mcpStep);
   });
 
   it("parses planned queries from JSON or line lists, dedupes, and caps them", () => {

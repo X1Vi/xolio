@@ -1,4 +1,5 @@
 import type { AgentMode } from "../context/agents";
+import { normalizePublicMcpIds } from "../context/mcp/catalog";
 import type { EngineKind } from "../context/types";
 import {
   DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
@@ -30,6 +31,8 @@ export interface LabUiState {
   readonly clusterContextLimit: number;
   /** Whether new questions should use the provider's online search tool. */
   readonly webSearch: boolean;
+  /** Public MCP connector ids selected for the next/current question. */
+  readonly mcpConnectorIds: readonly string[];
 }
 
 const STORAGE_KEY = "xolio-lab-ui";
@@ -126,6 +129,11 @@ export function loadLabUiState(): LabUiState {
         ? clampClusterContextLimit(raw["clusterContextLimit"])
         : DEFAULT_CLUSTER_CONTEXT_CHAT_LIMIT,
     webSearch: raw["webSearch"] === true,
+    mcpConnectorIds: Array.isArray(raw["mcpConnectorIds"])
+      ? normalizePublicMcpIds(
+          raw["mcpConnectorIds"].filter((id): id is string => typeof id === "string"),
+        )
+      : [],
   };
 }
 

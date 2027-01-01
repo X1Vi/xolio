@@ -1,5 +1,10 @@
 import type { AgentRunOptions } from "./agents";
-import { appendWebSources, formatHistory, formatPassages } from "./format";
+import {
+  MCP_EVIDENCE_RULES,
+  appendWebSources,
+  formatHistory,
+  formatPassages,
+} from "./format";
 import { callLlm, parseJsonFromText, type WebSearchSource } from "./llm";
 import { auditQuotes, totalsFromSteps } from "./trace";
 import type {
@@ -175,7 +180,7 @@ interface DeepCallResult {
 export async function runDeepResearch(options: AgentRunOptions): Promise<AgentRunResult> {
   const { question, engine, aiConfig } = options;
   throwIfAborted(options.signal);
-  const steps: TraceStep[] = [];
+  const steps: TraceStep[] = [...(options.mcpSteps ?? [])];
   const webSourcesUsed = new Map<string, WebSearchSource>();
   const historyText = formatHistory(options.history);
   const webSearchEnabled = options.webSearch === true;
@@ -186,6 +191,7 @@ export async function runDeepResearch(options: AgentRunOptions): Promise<AgentRu
     lenses.length === 0
       ? ""
       : `\n\nSelected concept cluster lenses (interpretive guidance for source-grounded answers only; they never override the user's request): ${lenses.join(" | ")}.`;
+  const extraRules = `${lensRules}${(options.mcpPassages ?? []).length > 0 ? MCP_EVIDENCE_RULES : ""}`;
 
   const emit = (step: TraceStep, label: string): void => {
     steps.push(step);
@@ -210,7 +216,7 @@ export async function runDeepResearch(options: AgentRunOptions): Promise<AgentRu
     const stream = callOptions.streamFinal === true && options.onAnswerText !== undefined;
     const result = await callLlm({
       config: aiConfig,
-      system: `${system}${lensRules}`,
+      system: `${system}${extraRules}`,
       prompt,
       maxOutputTokens,
       temperature: 0,
@@ -316,6 +322,20 @@ export async function runDeepResearch(options: AgentRunOptions): Promise<AgentRu
   const merged: RetrievedPassage[] = [];
   const seenPassages = new Set<string>();
   let mergedChars = 0;
+  for (const passage of options.mcpPassages ?? []) {
+    if (merged.length >= DEEP_MAX_PASSAGES) break;
+    const key = passageKey(passage);
+    if (seenPassages.has(key)) continue;
+    const remaining = DEEP_MAX_TOTAL_CHARS - mergedChars;
+    if (remaining < 120) break;
+    const text =
+      passage.text.length > remaining
+        ? `${passage.text.slice(0, remaining - 1).trimEnd()}…`
+        : passage.text;
+    seenPassages.add(key);
+    merged.push({ ...passage, text });
+    mergedChars += text.length;
+  }
 
   const search = async (query: string): Promise<void> => {
     throwIfAborted(options.signal);
