@@ -1,13 +1,22 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BookOpen } from "./icons";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, BookOpen, Sparkles } from "./icons";
 import type { ContextDoc } from "../context/types";
+import type { AiConfigState } from "../ai/settings";
 import type { ReaderDisplaySettings } from "../lib/display";
 import { displayCssVars } from "../lib/display";
 import type { Book, MarkdownBook } from "../lib/books";
-import type { JumpRequest } from "../lib/marks";
+import type { JumpRequest, ReaderHandle, SelectionInfo } from "../lib/marks";
+import { AiPanelView } from "../components/AiPanel";
 import { DisplaySettings } from "../components/DisplaySettings";
 import { MarkdownReader } from "../components/MarkdownReader";
 import { MarkdownText } from "../components/MarkdownText";
+
+const EMPTY_SELECTION: SelectionInfo = {
+  text: "",
+  prefix: "",
+  suffix: "",
+  location: { kind: "markdown", page: 0, label: "Reader" },
+};
 
 const PdfReader = lazy(() =>
   import("../components/PdfReader").then((module) => ({ default: module.PdfReader })),
@@ -31,6 +40,7 @@ interface ContextReaderBaseProps {
   readonly resetSettings: () => void;
   readonly onClose: () => void;
   readonly focus?: ContextReaderFocus | null;
+  readonly ai: AiConfigState;
 }
 
 type ContextReaderProps = ContextReaderBaseProps &
@@ -50,8 +60,12 @@ export function ContextReader(props: ContextReaderProps) {
     resetSettings,
     onClose,
     focus = null,
+    ai,
   } = props;
+  const readerRef = useRef<ReaderHandle | null>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
+  const [selection, setSelection] = useState<SelectionInfo | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   const markdownBook = useMemo<MarkdownBook | null>(() => {
     if (book !== undefined) return book.format === "markdown" ? book : null;
     return { format: "markdown", name: doc.name, text: doc.text };
@@ -75,7 +89,11 @@ export function ContextReader(props: ContextReaderProps) {
         ? `${book.text.length.toLocaleString()} characters`
         : `${book.format.toUpperCase()} book`;
   const handleNoop = useCallback((): void => {
-    // The Lab reader does not save reader selection or position.
+    // The Lab reader does not save reader position.
+  }, []);
+
+  const handleSelection = useCallback((next: SelectionInfo): void => {
+    setSelection(next);
   }, []);
 
   useEffect(() => {
@@ -110,6 +128,16 @@ export function ContextReader(props: ContextReaderProps) {
           <div className="lab-row lab-reader-actions">
             <button
               type="button"
+              className={aiOpen ? "lab-btn lab-btn-active" : "lab-btn"}
+              aria-pressed={aiOpen}
+              onClick={() => {
+                setAiOpen((open) => !open);
+              }}
+            >
+              <Sparkles size={15} /> Ask AI
+            </button>
+            <button
+              type="button"
               className="lab-btn"
               onClick={() => {
                 setDisplayOpen((open) => !open);
@@ -142,39 +170,53 @@ export function ContextReader(props: ContextReaderProps) {
             <MarkdownText text={focus.text} className="lab-markdown lab-reader-focus-text" />
           </aside>
         )}
-        <div className="lab-reader-content" style={displayCssVars(settings)}>
-          {markdownBook !== null && (
-            <MarkdownReader
-              book={markdownBook}
-              highlights={[]}
-              jumpRequest={jumpRequest}
-              onSelectionChange={handleNoop}
-              onLocationChange={handleNoop}
+        <div className="lab-reader-body">
+          <div className="lab-reader-content" style={displayCssVars(settings)}>
+            {markdownBook !== null && (
+              <MarkdownReader
+                ref={readerRef}
+                book={markdownBook}
+                highlights={[]}
+                jumpRequest={jumpRequest}
+                onSelectionChange={handleSelection}
+                onLocationChange={handleNoop}
+              />
+            )}
+            {book?.format === "epub" && (
+              <Suspense fallback={<div className="reader-loading">Opening EPUB…</div>}>
+                <EpubReader
+                  ref={readerRef}
+                  book={book}
+                  theme={theme}
+                  display={settings}
+                  highlights={[]}
+                  jumpRequest={jumpRequest}
+                  onSelectionChange={handleSelection}
+                  onLocationChange={handleNoop}
+                />
+              </Suspense>
+            )}
+            {book?.format === "pdf" && (
+              <Suspense fallback={<div className="reader-loading">Opening PDF…</div>}>
+                <PdfReader
+                  ref={readerRef}
+                  book={book}
+                  highlights={[]}
+                  jumpRequest={jumpRequest}
+                  onSelectionChange={handleSelection}
+                  onLocationChange={handleNoop}
+                />
+              </Suspense>
+            )}
+          </div>
+          {aiOpen && (
+            <AiPanelView
+              selection={selection ?? EMPTY_SELECTION}
+              ai={ai}
+              onClose={() => {
+                setAiOpen(false);
+              }}
             />
-          )}
-          {book?.format === "epub" && (
-            <Suspense fallback={<div className="reader-loading">Opening EPUB…</div>}>
-              <EpubReader
-                book={book}
-                theme={theme}
-                display={settings}
-                highlights={[]}
-                jumpRequest={jumpRequest}
-                onSelectionChange={handleNoop}
-                onLocationChange={handleNoop}
-              />
-            </Suspense>
-          )}
-          {book?.format === "pdf" && (
-            <Suspense fallback={<div className="reader-loading">Opening PDF…</div>}>
-              <PdfReader
-                book={book}
-                highlights={[]}
-                jumpRequest={jumpRequest}
-                onSelectionChange={handleNoop}
-                onLocationChange={handleNoop}
-              />
-            </Suspense>
           )}
         </div>
       </section>

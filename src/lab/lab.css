@@ -1954,12 +1954,30 @@
   background: var(--panel, #1b1d22);
 }
 
-.lab-reader-content {
+.lab-reader-body {
   display: flex;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
+}
+
+.lab-reader-body > .ai-panel {
+  min-height: 0;
+}
+
+.lab-reader-content {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
   flex-direction: column;
   background: var(--bg, #121316);
+}
+
+@media (max-width: 900px) {
+  .lab-reader-body {
+    flex-direction: column;
+  }
 }
 
 .lab-reader-content > .reader-body {

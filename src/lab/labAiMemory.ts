@@ -160,6 +160,20 @@ export function saveLabAiMemory(patch: Partial<LabAiMemory>): LabAiMemory {
   return next;
 }
 
+/** Clear Lab provider preferences and tab-session keys so Lab falls back to Reader settings. */
+export function clearLabAiMemory(): LabAiMemory {
+  const cleared: LabAiMemory = {
+    providerId: null,
+    model: "",
+    baseUrl: "",
+    keysByProvider: {},
+    preferencesByProvider: {},
+  };
+  writePreferences(cleared);
+  writeSessionKeys(cleared.keysByProvider);
+  return cleared;
+}
+
 export function rememberLabAiKey(providerId: ProviderId, apiKey: string): LabAiMemory {
   const current = loadLabAiMemory();
   const trimmed = apiKey.trim();

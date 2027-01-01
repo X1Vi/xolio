@@ -52,13 +52,14 @@ import { errorMessage } from "../context/util";
 import { getLibraryEntry } from "../lib/db";
 import { openEntry } from "../lib/libraryOps";
 import {
+  clearLabAiMemory,
   loadLabAiMemory,
   rememberLabAiKey,
   saveLabAiMemory,
   type LabAiMemory,
 } from "./labAiMemory";
 import { loadLabUiState, saveLabUiState } from "./labUiState";
-import { useAiConfig } from "../ai/settings";
+import { useAiConfig, type AiConfigState } from "../ai/settings";
 import type { AiConfig } from "../ai/types";
 import { decryptVault, readStoredVault, type VaultPayload } from "../ai/vault";
 import { useTheme } from "../hooks/useTheme";
@@ -385,12 +386,15 @@ export function LabApp(props: LabAppProps) {
         ...preferences,
         [nextProvider]: { model: nextModel, baseUrl: nextBaseUrl },
       };
-      const saved = saveLabAiMemory({
+      let saved = saveLabAiMemory({
         providerId: nextProvider,
         model: nextModel,
         baseUrl: nextBaseUrl,
         preferencesByProvider: preferences,
       });
+      if (patch.apiKey !== undefined) {
+        saved = rememberLabAiKey(nextProvider, patch.apiKey);
+      }
       setAiMemory(saved);
       if (providerChanged || patch.apiKey !== undefined) {
         setSeparateAiKeyState(saved.keysByProvider[nextProvider] ?? "");
@@ -398,6 +402,11 @@ export function LabApp(props: LabAppProps) {
     },
     [readerAi.config.baseUrl, readerAi.config.model, readerAi.config.providerId],
   );
+
+  const resetLabAiConfig = useCallback((): void => {
+    setAiMemory(clearLabAiMemory());
+    setSeparateAiKeyState("");
+  }, []);
 
   const applyVaultPayload = useCallback(
     (payload: VaultPayload): void => {
@@ -671,10 +680,15 @@ export function LabApp(props: LabAppProps) {
     [notify],
   );
 
-  const labAi = {
+  const labAi: AiConfigState = {
     ...readerAi,
     config: aiForRequests,
     updateConfig: updateLabAiConfig,
+    resetConfig: resetLabAiConfig,
+    saveToVault: saveVault,
+    unlockVault,
+    lockVault,
+    forgetVault,
   };
   const panelProps: LabPanelProps = {
     ai: labAi,
@@ -711,7 +725,7 @@ export function LabApp(props: LabAppProps) {
     resetDisplaySettings,
   };
 
-  const modelLabel = labAi.config.model.trim() !== "" ? labAi.config.model.trim() : "default model";
+  const modelLabel = aiForRequests.model.trim() !== "" ? aiForRequests.model.trim() : "default model";
 
   return (
     <div className={`lab-app ${tab === "ask" ? "lab-app-ask" : ""}`}>
@@ -845,6 +859,7 @@ export function LabApp(props: LabAppProps) {
         <ContextReader
           doc={readingDoc}
           focus={readingFocus}
+          ai={labAi}
           theme={theme}
           toggleTheme={toggleTheme}
           settings={displaySettings}
@@ -860,6 +875,7 @@ export function LabApp(props: LabAppProps) {
         <ContextReader
           book={readingBook}
           focus={readingFocus}
+          ai={labAi}
           theme={theme}
           toggleTheme={toggleTheme}
           settings={displaySettings}

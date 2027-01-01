@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ChatRecord } from "../context/desktopStore";
-import { loadLabAiMemory, rememberLabAiKey, saveLabAiMemory } from "../lab/labAiMemory";
+import {
+  clearLabAiMemory,
+  loadLabAiMemory,
+  rememberLabAiKey,
+  saveLabAiMemory,
+} from "../lab/labAiMemory";
 import { loadLabUiState, saveLabUiState } from "../lab/labUiState";
 import { chatToMarkdown, markdownFilename } from "../lab/markdownExport";
 import { parseFollowUpQuestions } from "../lab/recommendations";
@@ -62,6 +67,19 @@ describe("Lab UI helpers", () => {
     expect(loadLabAiMemory().keysByProvider.deepseek).toBeUndefined();
     window.localStorage.clear();
     window.sessionStorage.clear();
+  });
+
+  it("clears Lab preferences and tab keys without touching Reader settings", () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    saveLabAiMemory({ providerId: "deepseek", model: "deepseek-flash", baseUrl: "" });
+    rememberLabAiKey("deepseek", "lab-session-key");
+    const cleared = clearLabAiMemory();
+    expect(cleared.providerId).toBeNull();
+    expect(cleared.model).toBe("");
+    expect(cleared.keysByProvider).toEqual({});
+    expect(loadLabAiMemory().providerId).toBeNull();
+    expect(window.sessionStorage.getItem("xolio-lab-ai-keys")).toBeNull();
   });
 
   it("migrates legacy plaintext Lab keys into tab session storage and clears them from localStorage", () => {
