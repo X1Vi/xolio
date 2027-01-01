@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MermaidConfig } from 'mermaid';
+import { MermaidExploreModal, type MermaidExplorePalette } from './MermaidExploreModal';
 import './mermaidDiagram.css';
 
 interface MermaidDiagramProps {
@@ -227,6 +228,20 @@ function readPalette(host: HTMLElement): BasePalette {
   const accent = pick(resolved.accent, fallback.accent);
 
   return { bg, panel, panelAlt, text, muted, border, accent, mono, font, dark: isDarkColor(panel) };
+}
+
+function toExplorePalette(palette: BasePalette): MermaidExplorePalette {
+  return {
+    bg: rgbToHex(palette.bg),
+    panel: rgbToHex(palette.panel),
+    panelAlt: rgbToHex(palette.panelAlt),
+    text: rgbToHex(palette.text),
+    muted: rgbToHex(palette.muted),
+    border: rgbToHex(palette.border),
+    accent: rgbToHex(palette.accent),
+    mono: palette.mono,
+    font: palette.font,
+  };
 }
 
 function seriesPalette(accent: Rgb, panel: Rgb, dark: boolean): readonly string[] {
@@ -552,6 +567,8 @@ export function MermaidDiagram({ code, className }: MermaidDiagramProps) {
   const [showSource, setShowSource] = useState(false);
   const [copied, setCopied] = useState(false);
   const [state, setState] = useState<RenderState | null>(null);
+  const [exploreOpen, setExploreOpen] = useState(false);
+  const [explorePalette, setExplorePalette] = useState<MermaidExplorePalette | null>(null);
 
   const trimmedCode = code.replace(/\s+$/, '');
   const kind = detectKind(trimmedCode);
@@ -647,8 +664,27 @@ export function MermaidDiagram({ code, className }: MermaidDiagramProps) {
     });
   }, [trimmedCode]);
 
+  // Keep the enlarged view's chrome in sync if the theme changes while it is open.
+  useEffect(() => {
+    if (!exploreOpen) return;
+    const host = rootRef.current;
+    if (host === null) return;
+    setExplorePalette(toExplorePalette(readPalette(host)));
+  }, [exploreOpen, themeTick]);
+
   const handleRetry = useCallback((): void => {
     setAttempt((value) => value + 1);
+  }, []);
+
+  const handleOpenExplore = useCallback((): void => {
+    const host = rootRef.current;
+    if (host === null) return;
+    setExplorePalette(toExplorePalette(readPalette(host)));
+    setExploreOpen(true);
+  }, []);
+
+  const handleCloseExplore = useCallback((): void => {
+    setExploreOpen(false);
   }, []);
 
   const classes = ['mermaid-terminal', className ?? ''].filter(Boolean).join(' ');
@@ -675,6 +711,16 @@ export function MermaidDiagram({ code, className }: MermaidDiagramProps) {
           <span className="mermaid-terminal-kind">{kind}</span>
         </span>
         <span className="mermaid-terminal-actions">
+          {phase === 'ready' && !showSource && (
+            <button
+              type="button"
+              className="mermaid-terminal-btn"
+              aria-haspopup="dialog"
+              onClick={handleOpenExplore}
+            >
+              Expand
+            </button>
+          )}
           {phase === 'ready' && (
             <button
               type="button"
@@ -734,6 +780,15 @@ export function MermaidDiagram({ code, className }: MermaidDiagramProps) {
         <pre className="mermaid-terminal-source">
           <code>{trimmedCode}</code>
         </pre>
+      )}
+
+      {exploreOpen && explorePalette !== null && current?.svg != null && (
+        <MermaidExploreModal
+          svg={current.svg}
+          kind={kind}
+          palette={explorePalette}
+          onClose={handleCloseExplore}
+        />
       )}
     </figure>
   );
