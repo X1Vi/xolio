@@ -41,11 +41,12 @@ describe('buildSelectionPrompt', () => {
     expect(prompt.length).toBeLessThan(15000);
   });
 
-  it('tells the model to use markdown, LaTeX math, and mhchem', () => {
+  it('tells the model to use markdown, LaTeX math, mhchem, and Mermaid diagrams', () => {
     const { system } = buildSelectionPrompt({ selection: 'x', instructions: 'y', question: '' });
     expect(system).toMatch(/Markdown/);
     expect(system).toContain('$$');
     expect(system).toContain('\\ce');
+    expect(system).toContain('```mermaid');
   });
 });
 

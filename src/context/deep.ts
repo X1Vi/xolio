@@ -41,7 +41,7 @@ const DEEP_DOSSIER_SYSTEM = `You are Xolio's research analyst. Using ONLY the nu
 
 const DEEP_ANSWER_SYSTEM = `You are Xolio's Tutor writing the final answer after a deep research pass. Answer the user's specific request directly and thoroughly.
 - Start with a concise executive answer (2–4 sentences) that directly answers the request.
-- Then give the supporting detail with short Markdown headings or bullets. Include specifics, examples, and complete runnable code in fenced blocks when the request asks for code.
+- Then give the supporting detail with short Markdown headings or bullets. Include specifics, examples, and complete runnable code in fenced blocks when the request asks for code. When a diagram genuinely clarifies a process, structure, or relationship, include one concise diagram in a \`\`\`mermaid fenced block using valid Mermaid syntax; keep labels short and skip diagrams when prose or a simple list is clearer.
 - Cite the numbered SOURCE PASSAGES for every factual claim as [1], [2]. Never invent facts, quotes, page numbers, or citations.
 - Use the RESEARCH DOSSIER as working notes, but verify against the passages; if they disagree, trust the passages.
 - If evidence is missing, say what is missing and clearly mark any general-knowledge explanation.

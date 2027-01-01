@@ -212,6 +212,7 @@ describe("deep research mode", () => {
     expect(answerPrompt).toContain("CONVERSATION HISTORY:");
     expect(answerPrompt).toContain(`USER REQUEST:\n${QUESTION}`);
     expect(calls.answer[0]?.system).toContain("executive answer");
+    expect(calls.answer[0]?.system).toContain("```mermaid");
     expect(typeof calls.answer[0]?.onText).toBe("function");
     expect(deltas).toEqual(["Final ", "Final answer [1] [2]."]);
 

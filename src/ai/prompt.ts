@@ -66,6 +66,7 @@ const SYSTEM_PROMPT = [
   'Format your answer as Markdown.',
   'Write mathematics in LaTeX inside $...$ or $$...$$ so it can be rendered by KaTeX.',
   'Write chemical formulas and equations with mhchem syntax, for example \\ce{H2O} or \\ce{2H2 + O2 -> 2H2O}.',
+  'When a diagram genuinely helps explain a process, structure, or relationship, include one concise Mermaid diagram in a ```mermaid fenced block using valid Mermaid syntax.',
   'Be concise and use plain language.',
 ].join(' ');
 

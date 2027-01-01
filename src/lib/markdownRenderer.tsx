@@ -1,10 +1,11 @@
 import 'katex/dist/katex.min.css';
 import 'katex/dist/contrib/mhchem.mjs';
-import type { ReactElement } from 'react';
+import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import Markdown, { type Components, type Options } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import { MermaidDiagram } from './MermaidDiagram';
 import { getOrCreateMarkdown } from './markdownCache';
 import { normalizeMathDelimiters } from './mathDelimiters';
 
@@ -13,6 +14,30 @@ const REHYPE_PLUGINS: NonNullable<Options['rehypePlugins']> = [
   [rehypeKatex, { trust: false, maxExpand: 1000 }],
 ];
 
+const MERMAID_CLASS = /(?:^|\s)language-mermaid(?:\s|$)/;
+
+function nodeText(node: ReactNode): string {
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) {
+    const items: readonly ReactNode[] = node;
+    return items.map((item) => nodeText(item)).join('');
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return nodeText(node.props.children);
+  }
+  return '';
+}
+
+function isMermaidCode(node: ReactNode): node is ReactElement<{
+  className?: string;
+  children?: ReactNode;
+}> {
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return false;
+  const className = node.props.className;
+  return typeof className === 'string' && MERMAID_CLASS.test(className);
+}
+
 const COMPONENTS: Components = {
   img: ({ alt }) => <span className="ai-hint">[Image: {alt ?? 'external image blocked'}]</span>,
   a: ({ href, children }) => (
@@ -20,6 +45,14 @@ const COMPONENTS: Components = {
       {children}
     </a>
   ),
+  pre: ({ children }) => {
+    const codeNode = Children.toArray(children).find((child) => isValidElement(child));
+    if (isMermaidCode(codeNode)) {
+      const code = nodeText(codeNode.props.children).replace(/\n$/, '');
+      return <MermaidDiagram code={code} />;
+    }
+    return <pre>{children}</pre>;
+  },
 };
 
 export function renderMarkdownElement(source: string): ReactElement {

@@ -165,6 +165,7 @@ describe("agent pipeline reliability and retrieval tuning", () => {
     const tutorCall = callsByRole("Tutor")[0];
     expect(tutorCall?.system).toContain("Answer the user's specific request directly");
     expect(tutorCall?.system).toContain("Write complete, runnable code");
+    expect(tutorCall?.system).toContain("```mermaid");
     expect(tutorCall?.prompt).toContain("Speed is the essence of successful military action.");
     expect(tutorCall?.prompt).toContain("USER REQUEST:\nWhy does speed matter?");
     expect(tutorCall?.prompt).not.toContain("pizza toppings");
