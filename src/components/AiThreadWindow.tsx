@@ -14,7 +14,12 @@ import { useAiThread } from '../ai/useAiThread';
 import type { SelectionInfo } from '../lib/marks';
 import { MarkdownText } from './MarkdownText';
 
-const QUICK_ACTION_IDS: readonly string[] = ['explain', 'simplify', 'keypoints'];
+const QUICK_ACTION_IDS: readonly string[] = [
+  'explain',
+  'teach-equation',
+  'simplify',
+  'keypoints',
+];
 const QUICK_ACTIONS = PROMPT_ACTIONS.filter((action) => QUICK_ACTION_IDS.includes(action.id));
 const WINDOW_WIDTH = 384;
 const WINDOW_HEIGHT = 512;

@@ -53,7 +53,14 @@ const COMPACT_FORMAT = new Intl.NumberFormat('en-US', {
 function formatAxisTick(value: unknown): string {
   const numeric = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(numeric)) return String(value);
-  if (Math.abs(numeric) >= 10_000) return COMPACT_FORMAT.format(numeric);
+  const magnitude = Math.abs(numeric);
+  if (magnitude >= 1_000_000_000) {
+    return numeric.toExponential(1).replace('e+', 'e').replace('.0e', 'e');
+  }
+  if (magnitude >= 10_000) return COMPACT_FORMAT.format(numeric);
+  if (magnitude > 0 && magnitude < 0.001) {
+    return numeric.toExponential(1);
+  }
   return formatChartValue(numeric);
 }
 

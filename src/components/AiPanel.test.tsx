@@ -127,6 +127,7 @@ describe('AiPanel', () => {
     expect(screen.getByLabelText('API key')).toBeInTheDocument();
     expect(screen.getByText('Some selected text')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Simplify' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explain equation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stress test' })).toBeInTheDocument();
     expect(screen.getByText('OpenAI · gpt-4o-mini')).toBeInTheDocument();
   });

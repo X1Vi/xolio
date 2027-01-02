@@ -175,6 +175,9 @@ describe("agent pipeline reliability and retrieval tuning", () => {
     expect(tutorCall?.system).toContain("```chart");
     expect(tutorCall?.system).toContain("line, bar, area, pie, scatter, radar");
     expect(tutorCall?.system).toContain("finite JSON numbers");
+    expect(tutorCall?.system).toContain("```formula");
+    expect(tutorCall?.system).toContain("Teaching equations");
+    expect(tutorCall?.system).toContain("plainMeaning");
     expect(tutorCall?.prompt).toContain("Speed is the essence of successful military action.");
     expect(tutorCall?.prompt).toContain("USER REQUEST:\nWhy does speed matter?");
     expect(tutorCall?.prompt).not.toContain("pizza toppings");

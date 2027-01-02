@@ -67,6 +67,10 @@ export const aiAssistantArticle: DocArticle = {
         ['Simplify', 'Rewrites the passage in plain language while keeping its meaning.'],
         ['Explain', 'Explains the passage and defines jargon, symbols, or terms.'],
         [
+          'Explain equation',
+          'Teaches an equation from the passage: what it does, why it is built that way, each symbol, step-by-step working, an example, and an interactive graph when useful.',
+        ],
+        [
           'Summarize',
           'Summarizes the passage as a few bullets, preserving key claims, names, and numbers.',
         ],
@@ -91,7 +95,29 @@ export const aiAssistantArticle: DocArticle = {
     },
     {
       kind: 'paragraph',
-      text: 'Answers can include Markdown, mathematical notation, chemical equations, and Mermaid diagrams. Reader thread turns stay in memory only while the window is open and are not saved as conversation history.',
+      text: 'Answers can include Markdown, mathematical notation, chemical equations, Mermaid diagrams, and interactive equation explainers. Reader thread turns stay in memory only while the window is open and are not saved as conversation history.',
+    },
+    { kind: 'heading', id: 'equation-explainers', text: 'Equation explainers' },
+    {
+      kind: 'paragraph',
+      text: 'Select a formula in the book and choose **Explain equation** in the floating thread or the full Ask panel. You can also ask a plain question such as “Explain this equation simply” or “Why is it written this way?” Xolio works with DeepSeek and every other configured provider, and renders the answer as a structured teaching card instead of a wall of notation.',
+    },
+    {
+      kind: 'list',
+      items: [
+        '**Plain-language purpose:** what the equation does in one or two simple sentences, plus why it is built that way and what problem it solves.',
+        '**Symbol decoder:** every letter and operator is defined with its name, meaning, and unit.',
+        '**Step-by-step working:** each step shows the TeX, the change, and why the change is allowed — not just the result.',
+        '**Worked example and pitfalls:** concrete numbers, assumptions, and one common mistake to avoid.',
+        '**See how it moves:** when a graph helps, drag the sliders to change parameters and watch the curve update instantly. The curve is computed locally with a safe expression parser, so no extra request or code execution is needed.',
+        '**Source and Copy:** switch between **Explainer** and **Source** to inspect the structured JSON, or copy it.',
+      ],
+    },
+    {
+      kind: 'callout',
+      tone: 'tip',
+      title: 'Best results for equations',
+      text: 'Include the equation and, when you can, what you want to understand — for example, “Explain why the quadratic formula has a ±” or “Teach E = mc² with a graph of mass versus energy.” The AI explanation is a learning aid, not a formal proof; check assumptions and cited sources when precision matters.',
     },
     { kind: 'heading', id: 'ai-plots', text: 'Charts and plots' },
     {

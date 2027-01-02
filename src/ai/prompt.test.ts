@@ -97,6 +97,21 @@ describe('buildSelectionPrompt', () => {
     expect(system).toContain('finite JSON numbers');
     expect(system).toContain('Never use a Mermaid xyChart');
   });
+
+  it('teaches every AI provider to emit formula explainer JSON for equations', () => {
+    const { system } = buildSelectionPrompt({
+      selection: 'E = mc^2',
+      instructions: 'Teach this equation simply.',
+      question: '',
+    });
+    expect(system).toContain('```formula');
+    expect(system).toContain('plainMeaning');
+    expect(system).toContain('why');
+    expect(system).toContain('steps');
+    expect(system).toContain('explore is optional');
+    expect(system).toContain('Use explicit *');
+    expect(system).toContain('LaTeX without $ delimiters');
+  });
 });
 
 describe('PROMPT_ACTIONS', () => {
@@ -106,6 +121,7 @@ describe('PROMPT_ACTIONS', () => {
       expect.arrayContaining([
         'Simplify',
         'Explain',
+        'Explain equation',
         'Summarize',
         'Key points',
         'Stress test',

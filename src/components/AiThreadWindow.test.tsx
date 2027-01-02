@@ -164,6 +164,20 @@ describe('AiThreadWindow', () => {
     expect(promptText(0)).toContain('Some selected text from the book.');
   });
 
+  it('offers the Explain equation quick action and sends the teaching instruction', async () => {
+    vi.mocked(streamText).mockReturnValueOnce(response(['Equation explained']));
+    const { container } = renderThread();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explain equation' }));
+    await waitFor(() => {
+      expect(screen.getByText('Equation explained')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Explain' })).toBeEnabled();
+    });
+    expect(container.querySelector('.ai-thread-bubble')?.textContent).toBe('Explain equation');
+    expect(promptText(0)).toContain('Task: Teach this equation from the selected passage.');
+    expect(promptText(0)).toContain('Return a formula fenced JSON block');
+  });
+
   it('floats freely with pointer dragging and keyboard movement inside the viewport', () => {
     const { container } = renderThread();
     const dialog = screen.getByRole('dialog', { name: 'Ask AI thread' });

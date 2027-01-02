@@ -14,10 +14,11 @@ Xolio has no application server or account system. Books are opened locally. **W
 - Highlights and bookmarks stored separately for each library entry.
 - Page navigation, PDF zoom, EPUB contents, and virtualized Markdown that renders large files as you scroll.
 - Light and dark reader themes, plus reader display controls for text size, line spacing, and page width.
-- Optional AI actions: Simplify, Explain, Summarize, Key points, Stress test, Define terms, Context, Quiz me, and custom questions.
+- Optional AI actions: Simplify, Explain, Explain equation, Summarize, Key points, Stress test, Define terms, Context, Quiz me, and custom questions.
 - Floating Ask AI thread: selecting text and opening **Ask AI** shows the passage in a compact draggable window. Ask short questions and follow-ups with thread context, or choose **Expand** for the full settings/action panel.
 - Full-page AI translation into English, with a glossary you can hover, tap, or focus on any word to see its meaning.
 - Streaming AI responses with Markdown, mathematical notation, chemical equations, Mermaid diagrams, and AI-generated plots.
+- Interactive **equation explainers**: ask AI to teach an equation with **Explain equation** (or in the floating thread or Lab) and it renders a structured teaching card with plain-language meaning, why the equation is built that way, a symbol decoder, step-by-step working, a worked example, assumptions, and a common mistake. When useful, the card includes a slider-driven graph evaluated locally by a safe expression parser. See [`docs/formula-explainers.md`](docs/formula-explainers.md).
 - Interactive **AI plots** in reader Ask AI and Lab: line, bar, area, pie, scatter, and radar charts with tooltips, a legend, a data table, Source/Copy controls, and CSV export. Malformed chart output falls back to a readable error card without breaking the answer. See [`docs/ai-charts.md`](docs/ai-charts.md).
 
 ## Run locally

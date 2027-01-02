@@ -17,6 +17,7 @@ import {
   parseChartSpec,
   type ChartSpec,
 } from './chartSpec';
+import { copyTextToClipboard } from './clipboard';
 import './aiChart.css';
 
 // Recharts is large (~600 kB). Only download/parse it when a chart fence exists,
@@ -73,39 +74,6 @@ function describeError(cause: unknown): string {
   return clean.length > 200 ? `${clean.slice(0, 197)}...` : clean;
 }
 
-async function copyText(text: string): Promise<boolean> {
-  if (text === '') return false;
-  try {
-    if ('clipboard' in navigator) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the legacy copy path.
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.top = '0';
-    area.style.left = '0';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    // Fallback for older browsers or non-secure contexts without the async Clipboard API.
-    const legacyDocument = document as unknown as {
-      execCommand?: (commandId: string) => boolean;
-    };
-    const copied =
-      typeof legacyDocument.execCommand === 'function' ? legacyDocument.execCommand('copy') : false;
-    area.remove();
-    return copied;
-  } catch {
-    return false;
-  }
-}
-
 function downloadCsv(spec: ChartSpec): void {
   const csv = chartToCsv(spec);
   const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
@@ -136,7 +104,7 @@ function useCopyFeedback(source: string): { readonly copied: boolean; readonly c
   );
 
   const copy = useCallback((): void => {
-    void copyText(source).then((ok) => {
+    void copyTextToClipboard(source).then((ok) => {
       if (!ok) return;
       setCopied(true);
       if (copyTimerRef.current !== null) {

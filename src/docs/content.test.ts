@@ -152,6 +152,19 @@ describe('docs search', () => {
     );
   });
 
+  it('finds equation explainer guidance in the reader and Lab guides', () => {
+    const results = searchDocs('equation explainers');
+    expect(results.map((result) => result.article.slug)).toEqual(
+      expect.arrayContaining(['ai-assistant', 'lab']),
+    );
+    expect(getDocHeadings(resolveDoc('ai-assistant'))).toEqual(
+      expect.arrayContaining([{ id: 'equation-explainers', text: 'Equation explainers' }]),
+    );
+    expect(getDocHeadings(resolveDoc('lab'))).toEqual(
+      expect.arrayContaining([{ id: 'equation-explainers', text: 'Equation explainers' }]),
+    );
+  });
+
   it('matches multiple terms across a guide and ranks title matches first', () => {
     expect(searchDocs('pinned bookmark').map((result) => result.article.slug)).toContain('marks');
     expect(searchDocs('privacy').map((result) => result.article.slug)).toContain('privacy');

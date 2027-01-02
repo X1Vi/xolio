@@ -1,4 +1,5 @@
 import { CHART_PROMPT_RULES } from '../lib/chartPrompt';
+import { FORMULA_PROMPT_RULES } from '../lib/formulaPrompt';
 
 export interface PromptAction {
   readonly id: string;
@@ -18,6 +19,12 @@ export const PROMPT_ACTIONS: readonly PromptAction[] = [
     label: 'Explain',
     instruction:
       'Explain the passage clearly, defining any jargon, symbols, or terms a general reader may not know.',
+  },
+  {
+    id: 'teach-equation',
+    label: 'Explain equation',
+    instruction:
+      'Teach this equation from the selected passage. Explain what it does, why it is built that way, how each part works, and walk through a concrete example. Return a formula fenced JSON block following the formula rules so Xolio can render the interactive explanation, with short supporting prose outside the block.',
   },
   {
     id: 'summarize',
@@ -74,6 +81,7 @@ const SYSTEM_PROMPT = [
   'Write chemical formulas and equations with mhchem syntax, for example \\ce{H2O} or \\ce{2H2 + O2 -> 2H2O}.',
   'When a diagram genuinely helps explain a process, structure, or relationship, include one concise Mermaid diagram in a ```mermaid fenced block using valid Mermaid syntax.',
   CHART_PROMPT_RULES,
+  FORMULA_PROMPT_RULES,
   'Be concise and use plain language.',
 ].join(' ');
 

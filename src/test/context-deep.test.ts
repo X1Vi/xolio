@@ -221,6 +221,8 @@ describe("deep research mode", () => {
     expect(calls.answer[0]?.system).toContain("```chart");
     expect(calls.answer[0]?.system).toContain("line, bar, area, pie, scatter, radar");
     expect(calls.answer[0]?.system).toContain("never strings");
+    expect(calls.answer[0]?.system).toContain("```formula");
+    expect(calls.answer[0]?.system).toContain("Teaching equations");
     expect(typeof calls.answer[0]?.onText).toBe("function");
     expect(deltas).toEqual(["Final ", "Final answer [1] [2]."]);
 

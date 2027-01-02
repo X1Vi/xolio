@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { AiChart } from './AiChart';
+import { FormulaExplainer } from './FormulaExplainer';
 import { MermaidDiagram } from './MermaidDiagram';
 import { getOrCreateMarkdown } from './markdownCache';
 import { normalizeMathDelimiters } from './mathDelimiters';
@@ -17,6 +18,7 @@ const REHYPE_PLUGINS: NonNullable<Options['rehypePlugins']> = [
 
 const MERMAID_CLASS = /(?:^|\s)language-mermaid(?:\s|$)/;
 const CHART_CLASS = /(?:^|\s)language-chart(?:\s|$)/;
+const FORMULA_CLASS = /(?:^|\s)language-formula(?:\s|$)/;
 
 function nodeText(node: ReactNode): string {
   if (typeof node === 'string') return node;
@@ -59,6 +61,10 @@ const COMPONENTS: Components = {
     if (isCodeBlock(codeNode, CHART_CLASS)) {
       const code = nodeText(codeNode.props.children).replace(/\n$/, '');
       return <AiChart code={code} />;
+    }
+    if (isCodeBlock(codeNode, FORMULA_CLASS)) {
+      const code = nodeText(codeNode.props.children).replace(/\n$/, '');
+      return <FormulaExplainer code={code} />;
     }
     return <pre>{children}</pre>;
   },
