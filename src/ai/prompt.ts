@@ -1,3 +1,5 @@
+import { CHART_PROMPT_RULES } from '../lib/chartPrompt';
+
 export interface PromptAction {
   readonly id: string;
   readonly label: string;
@@ -67,6 +69,7 @@ const SYSTEM_PROMPT = [
   'Write mathematics in LaTeX inside $...$ or $$...$$ so it can be rendered by KaTeX.',
   'Write chemical formulas and equations with mhchem syntax, for example \\ce{H2O} or \\ce{2H2 + O2 -> 2H2O}.',
   'When a diagram genuinely helps explain a process, structure, or relationship, include one concise Mermaid diagram in a ```mermaid fenced block using valid Mermaid syntax.',
+  CHART_PROMPT_RULES,
   'Be concise and use plain language.',
 ].join(' ');
 

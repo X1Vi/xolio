@@ -5,6 +5,7 @@ import Markdown, { type Components, type Options } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import { AiChart } from './AiChart';
 import { MermaidDiagram } from './MermaidDiagram';
 import { getOrCreateMarkdown } from './markdownCache';
 import { normalizeMathDelimiters } from './mathDelimiters';
@@ -15,6 +16,7 @@ const REHYPE_PLUGINS: NonNullable<Options['rehypePlugins']> = [
 ];
 
 const MERMAID_CLASS = /(?:^|\s)language-mermaid(?:\s|$)/;
+const CHART_CLASS = /(?:^|\s)language-chart(?:\s|$)/;
 
 function nodeText(node: ReactNode): string {
   if (typeof node === 'string') return node;
@@ -29,13 +31,16 @@ function nodeText(node: ReactNode): string {
   return '';
 }
 
-function isMermaidCode(node: ReactNode): node is ReactElement<{
+function isCodeBlock(
+  node: ReactNode,
+  languageClass: RegExp,
+): node is ReactElement<{
   className?: string;
   children?: ReactNode;
 }> {
   if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return false;
   const className = node.props.className;
-  return typeof className === 'string' && MERMAID_CLASS.test(className);
+  return typeof className === 'string' && languageClass.test(className);
 }
 
 const COMPONENTS: Components = {
@@ -47,9 +52,13 @@ const COMPONENTS: Components = {
   ),
   pre: ({ children }) => {
     const codeNode = Children.toArray(children).find((child) => isValidElement(child));
-    if (isMermaidCode(codeNode)) {
+    if (isCodeBlock(codeNode, MERMAID_CLASS)) {
       const code = nodeText(codeNode.props.children).replace(/\n$/, '');
       return <MermaidDiagram code={code} />;
+    }
+    if (isCodeBlock(codeNode, CHART_CLASS)) {
+      const code = nodeText(codeNode.props.children).replace(/\n$/, '');
+      return <AiChart code={code} />;
     }
     return <pre>{children}</pre>;
   },

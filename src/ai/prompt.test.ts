@@ -48,6 +48,18 @@ describe('buildSelectionPrompt', () => {
     expect(system).toContain('\\ce');
     expect(system).toContain('```mermaid');
   });
+
+  it('teaches every AI provider to emit validated chart JSON for plots', () => {
+    const { system } = buildSelectionPrompt({
+      selection: 'Revenue rose from 10 in Q1 to 18 in Q3.',
+      instructions: 'Plot revenue by quarter.',
+      question: '',
+    });
+    expect(system).toContain('```chart');
+    expect(system).toContain('line, bar, area, pie, scatter, radar');
+    expect(system).toContain('finite JSON numbers');
+    expect(system).toContain('Never use a Mermaid xyChart');
+  });
 });
 
 describe('PROMPT_ACTIONS', () => {

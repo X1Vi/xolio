@@ -218,6 +218,9 @@ describe("deep research mode", () => {
     expect(answerPrompt).toContain(`USER REQUEST:\n${QUESTION}`);
     expect(calls.answer[0]?.system).toContain("executive answer");
     expect(calls.answer[0]?.system).toContain("```mermaid");
+    expect(calls.answer[0]?.system).toContain("```chart");
+    expect(calls.answer[0]?.system).toContain("line, bar, area, pie, scatter, radar");
+    expect(calls.answer[0]?.system).toContain("never strings");
     expect(typeof calls.answer[0]?.onText).toBe("function");
     expect(deltas).toEqual(["Final ", "Final answer [1] [2]."]);
 
