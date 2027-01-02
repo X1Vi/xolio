@@ -6,7 +6,7 @@ import {
   clampClusterContextLimit,
 } from "./chatContext";
 
-export type LabTabId = "sources" | "ask" | "eval" | "settings";
+export type LabTabId = "sources" | "ask" | "atlas" | "eval" | "settings";
 
 export interface LabUiState {
   readonly lastChatId: string | null;
@@ -59,7 +59,13 @@ function isEngineKind(value: unknown): value is EngineKind {
 }
 
 function isLabTab(value: unknown): value is LabTabId {
-  return value === "sources" || value === "ask" || value === "eval" || value === "settings";
+  return (
+    value === "sources" ||
+    value === "ask" ||
+    value === "atlas" ||
+    value === "eval" ||
+    value === "settings"
+  );
 }
 
 function readStored(): Record<string, unknown> {

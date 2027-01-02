@@ -19,6 +19,7 @@ import {
 } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { runAgents, verifyAnswer, type AgentMode } from "../context/agents";
+import { recordLearningEvent } from "../context/analytics";
 import { runSelectedMcpTools } from "../context/mcp/ask";
 import {
   normalizePublicMcpIds,
@@ -827,6 +828,16 @@ export function AskPanel(props: LabPanelProps) {
         ];
         historyRef.current = nextHistory.slice(-6);
         appendChat(chat);
+        void recordLearningEvent({
+          type: "question_asked",
+          mode: runMode,
+          ...(runClusters.length > 0
+            ? {
+                clusterIds: runClusters.map((cluster) => cluster.id),
+                clusterNames: runClusters.map((cluster) => cluster.name),
+              }
+            : {}),
+        });
         setLastChatId(chat.id);
         setFailedQuestion(null);
         setPendingQuestion(null);

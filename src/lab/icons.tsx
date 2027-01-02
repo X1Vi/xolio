@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 interface IconProps {
   readonly size?: number;
   readonly className?: string;
+  readonly "aria-hidden"?: boolean | "true" | "false";
 }
 
 function IconBase({
@@ -329,5 +330,46 @@ export const XCircle = createIcon(
   <>
     {circle}
     <path d="m9 9 6 6M15 9l-6 6" />
+  </>,
+);
+export const Network = createIcon(
+  <>
+    <rect x="9" y="2" width="6" height="6" rx="1" />
+    <rect x="2" y="16" width="6" height="6" rx="1" />
+    <rect x="16" y="16" width="6" height="6" rx="1" />
+    <path d="M12 8v3" />
+    <path d="M5 16v-1a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1" />
+  </>,
+);
+export const Waypoints = createIcon(
+  <>
+    <circle cx="12" cy="4.5" r="2.2" />
+    <circle cx="4.5" cy="19.5" r="2.2" />
+    <circle cx="19.5" cy="19.5" r="2.2" />
+    <path d="M10.5 6.2 5.7 17.5" />
+    <path d="m13.5 6.2 4.8 11.3" />
+    <path d="M6.7 19.5h10.6" />
+  </>,
+);
+export const Route = createIcon(
+  <>
+    <circle cx="6" cy="19" r="2.5" />
+    <path d="M8.5 19h8a3 3 0 0 0 0-6h-9a3 3 0 0 1 0-6H15" />
+    <circle cx="17.5" cy="5" r="2.5" />
+  </>,
+);
+export const Activity = createIcon(
+  <path d="M22 12h-4l-3 8L9 4l-3 8H2" />,
+);
+export const Flame = createIcon(
+  <>
+    <path d="M12 22c4 0 7-2.7 7-6.5 0-2.6-1.4-4.7-3.3-6.2-.8 1.1-1.8 1.7-2.7 1.9.3-2.5-.6-5.2-3-7.2.2 2.8-1.6 4.5-3 6.5A7.4 7.4 0 0 0 5 15.5C5 19.3 8 22 12 22Z" />
+    <path d="M12 18.5c1.7 0 3-1.1 3-2.7 0-1.5-1-2.5-3-4.3-2 1.8-3 2.8-3 4.3 0 1.6 1.3 2.7 3 2.7Z" />
+  </>,
+);
+export const Clock = createIcon(
+  <>
+    {circle}
+    <path d="M12 7v5l3.5 2" />
   </>,
 );

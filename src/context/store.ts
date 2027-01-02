@@ -1,3 +1,5 @@
+import type { LearningEvent } from "./analytics";
+import type { AtlasGraph } from "./atlas";
 import type { ChatRecord } from "./desktopStore";
 import {
   DEFAULT_CONTEXT_CONFIG,
@@ -14,7 +16,7 @@ import {
 } from "./types";
 
 const DB_NAME = "xolio-context";
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 export const STORE_INDEXES = "indexes";
 export const STORE_INDEX_SUMMARIES = "indexSummaries";
 export const STORE_DOCS = "docs";
@@ -25,6 +27,10 @@ export const STORE_STEPS = "steps";
 export const STORE_CLUSTERS = "clusters";
 /** Local mirror of saved Lab chats so history survives even without Desktop permission. */
 export const STORE_CHATS = "chats";
+/** Cached Atlas knowledge graphs, one per cluster (keyPath: clusterId). */
+export const STORE_ATLAS_GRAPHS = "atlasGraphs";
+/** Local-only learning analytics events (keyPath: id, index: ts). */
+export const STORE_ANALYTICS_EVENTS = "analyticsEvents";
 
 const CONFIG_KEY = "xolio-context-config";
 
@@ -68,6 +74,13 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_CHATS)) {
         db.createObjectStore(STORE_CHATS, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(STORE_ATLAS_GRAPHS)) {
+        db.createObjectStore(STORE_ATLAS_GRAPHS, { keyPath: "clusterId" });
+      }
+      if (!db.objectStoreNames.contains(STORE_ANALYTICS_EVENTS)) {
+        const store = db.createObjectStore(STORE_ANALYTICS_EVENTS, { keyPath: "id" });
+        store.createIndex("ts", "ts", { unique: false });
       }
     };
     request.onsuccess = () => {
@@ -323,6 +336,64 @@ export async function replaceLocalChats(
   const store = tx.objectStore(STORE_CHATS);
   store.clear();
   for (const chat of chats) store.put(chat);
+  await transactionDone(tx);
+}
+
+// ── Atlas graphs (local cache) ─────────────────────────────────────────────
+
+export function getAtlasGraph(clusterId: string): Promise<AtlasGraph | undefined> {
+  return getOne(STORE_ATLAS_GRAPHS, clusterId) as Promise<AtlasGraph | undefined>;
+}
+
+export function putAtlasGraph(graph: AtlasGraph): Promise<void> {
+  return putOne(STORE_ATLAS_GRAPHS, graph);
+}
+
+export function deleteAtlasGraph(clusterId: string): Promise<void> {
+  return deleteOne(STORE_ATLAS_GRAPHS, clusterId);
+}
+
+export async function listAtlasGraphs(): Promise<AtlasGraph[]> {
+  const list = await getAll<AtlasGraph>(STORE_ATLAS_GRAPHS);
+  return list.sort((a, b) => b.builtAt - a.builtAt);
+}
+
+// ── Local learning analytics (IndexedDB, never uploaded) ───────────────────
+
+/** Append an event and keep only the newest `maxEvents` records. */
+export async function appendAnalyticsEvent(
+  event: LearningEvent,
+  maxEvents = 2000,
+): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORE_ANALYTICS_EVENTS, "readwrite");
+  const store = tx.objectStore(STORE_ANALYTICS_EVENTS);
+  store.put(event);
+  const countRequest = store.count();
+  countRequest.onsuccess = () => {
+    let excess = countRequest.result - maxEvents;
+    if (excess <= 0) return;
+    const cursorRequest = store.index("ts").openCursor();
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (cursor === null || excess <= 0) return;
+      cursor.delete();
+      excess -= 1;
+      cursor.continue();
+    };
+  };
+  await transactionDone(tx);
+}
+
+export async function listAnalyticsEvents(): Promise<LearningEvent[]> {
+  const events = await getAll<LearningEvent>(STORE_ANALYTICS_EVENTS);
+  return events.sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
+}
+
+export async function clearAnalyticsEvents(): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORE_ANALYTICS_EVENTS, "readwrite");
+  tx.objectStore(STORE_ANALYTICS_EVENTS).clear();
   await transactionDone(tx);
 }
 

@@ -7,6 +7,7 @@ import {
   Info,
   Library,
   MessageSquare,
+  Network,
   Settings,
   Sparkles,
   X,
@@ -67,6 +68,7 @@ import { useReaderSettings } from "../hooks/useReaderSettings";
 import type { Book } from "../lib/books";
 import { ContextReader, type ContextReaderFocus } from "./ContextReader";
 import { AskPanel } from "./AskPanel";
+import { AtlasPanel } from "./AtlasPanel";
 import { BenchmarkPanel } from "./BenchmarkPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { SourcesPanel } from "./SourcesPanel";
@@ -80,6 +82,7 @@ const TABS: readonly {
 }[] = [
   { id: "sources", label: "Sources", icon: Library },
   { id: "ask", label: "Ask", icon: MessageSquare },
+  { id: "atlas", label: "Atlas", icon: Network },
   { id: "eval", label: "Evaluate", icon: FlaskConical },
   { id: "settings", label: "Settings", icon: Settings },
 ];
@@ -778,6 +781,9 @@ export function LabApp(props: LabAppProps) {
                 {entry.id === "sources" && summaries.length > 0 && (
                   <span className="lab-tab-count">{summaries.length}</span>
                 )}
+                {entry.id === "atlas" && clusters.length > 0 && (
+                  <span className="lab-tab-count">{clusters.length}</span>
+                )}
               </button>
             );
           })}
@@ -840,6 +846,9 @@ export function LabApp(props: LabAppProps) {
         </div>
         <div className="lab-tab-panel" hidden={tab !== "ask"}>
           <AskPanel {...panelProps} />
+        </div>
+        <div className="lab-tab-panel" hidden={tab !== "atlas"}>
+          <AtlasPanel {...panelProps} active={tab === "atlas"} />
         </div>
         <div className="lab-tab-panel" hidden={tab !== "eval"}>
           <BenchmarkPanel {...panelProps} />

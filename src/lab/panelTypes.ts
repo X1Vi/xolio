@@ -12,7 +12,7 @@ import type { Book } from "../lib/books";
 import type { ReaderDisplaySettings } from "../lib/display";
 import type { Theme } from "../hooks/useTheme";
 
-export type LabTab = "sources" | "ask" | "eval" | "settings";
+export type LabTab = "sources" | "ask" | "atlas" | "eval" | "settings";
 export type NoticeTone = "info" | "error" | "success";
 
 export interface LabVaultControls {
