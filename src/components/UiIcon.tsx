@@ -14,7 +14,6 @@ interface UiIconProps {
     | 'list'
     | 'moon'
     | 'open'
-    | 'plain'
     | 'plus'
     | 'search'
     | 'share'
@@ -39,7 +38,6 @@ const paths: Record<UiIconProps['name'], ReactNode> = {
   list: <><path d="M8 6h13M8 12h13M8 18h13" /><path d="M3 6h.01M3 12h.01M3 18h.01" /></>,
   moon: <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />,
   open: <><path d="M15 3h6v6M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></>,
-  plain: <><path d="M4 6h16M4 11h12M4 16h16M4 21h8" /><path d="m17 13 3 3-5 2 2-5Z" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
   share: <><circle cx="18" cy="5" r="2" /><circle cx="6" cy="12" r="2" /><circle cx="18" cy="19" r="2" /><path d="m8 11 8-5M8 13l8 5" /></>,

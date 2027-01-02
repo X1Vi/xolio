@@ -15,7 +15,7 @@ Xolio has no application server or account system. Books are opened locally. **W
 - Page navigation, PDF zoom, EPUB contents, and virtualized Markdown that renders large files as you scroll.
 - Light and dark reader themes, plus reader display controls for text size, line spacing, and page width.
 - Optional AI actions: Simplify, Explain, Explain equation, Summarize, Key points, Stress test, Define terms, Context, Quiz me, and custom questions.
-- Floating Ask AI thread: selecting text and opening **Ask AI** shows the passage in a compact draggable window. Ask short questions and follow-ups with thread context, or choose **Expand** for the full settings/action panel.
+- Ask AI panel: selecting text and opening **Ask AI** shows the passage in the full settings/action panel. Ask short questions and follow-ups with thread context, or choose **Compact** to switch to the draggable floating thread.
 - Full-page AI translation into English, with a glossary you can hover, tap, or focus on any word to see its meaning.
 - Streaming AI responses with Markdown, mathematical notation, chemical equations, Mermaid diagrams, and AI-generated plots.
 - Interactive **equation explainers**: ask AI to teach an equation with **Explain equation** (or in the floating thread or Lab) and it renders a structured teaching card with plain-language meaning, why the equation is built that way, a symbol decoder, step-by-step working, a worked example, assumptions, and a common mistake. When useful, the card includes a slider-driven graph evaluated locally by a safe expression parser. See [`docs/formula-explainers.md`](docs/formula-explainers.md).

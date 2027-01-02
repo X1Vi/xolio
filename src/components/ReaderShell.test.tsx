@@ -56,20 +56,6 @@ vi.mock('./MarkdownReader', async () => {
   };
 });
 
-vi.mock('./PlainReadingPage', () => ({
-  PlainReadingPage: (props: {
-    readonly context: AiReaderContext;
-    readonly onClose: () => void;
-  }) => (
-    <div role="dialog" aria-label="Plain reading">
-      <span data-testid="plain-context">{props.context.text}</span>
-      <button type="button" onClick={props.onClose}>
-        Close plain reading
-      </button>
-    </div>
-  ),
-}));
-
 vi.mock('./AiThreadWindow', () => ({
   AiThreadWindow: (props: {
     readonly selection: SelectionInfo;
@@ -115,7 +101,7 @@ beforeEach(() => {
 });
 
 describe('ReaderShell Ask AI surfaces', () => {
-  it('opens the floating thread, expands to the full panel, returns to compact, and closes', async () => {
+  it('opens the full panel by default, switches to compact, expands back, and closes', async () => {
     render(
       <ReaderShell
         entryId="entry-1"
@@ -134,9 +120,16 @@ describe('ReaderShell Ask AI surfaces', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select passage' }));
 
     fireEvent.click(askButton);
+    expect(await screen.findByRole('complementary', { name: 'Ask AI' })).toBeInTheDocument();
+    expect(askButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('panel-selection')).toHaveTextContent(
+      'A selected passage for the thread.',
+    );
+    expect(screen.queryByRole('dialog', { name: 'Ask AI thread' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compact panel' }));
     const thread = await screen.findByRole('dialog', { name: 'Ask AI thread' });
     expect(thread).toBeInTheDocument();
-    expect(askButton).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('thread-selection')).toHaveTextContent(
       'A selected passage for the thread.',
     );
@@ -144,53 +137,14 @@ describe('ReaderShell Ask AI surfaces', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand thread' }));
     expect(await screen.findByRole('complementary', { name: 'Ask AI' })).toBeInTheDocument();
-    expect(screen.getByTestId('panel-selection')).toHaveTextContent(
-      'A selected passage for the thread.',
-    );
-    expect(screen.queryByRole('dialog', { name: 'Ask AI thread' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Compact panel' }));
-    expect(await screen.findByRole('dialog', { name: 'Ask AI thread' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close thread' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Ask AI thread' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('complementary', { name: 'Ask AI' })).not.toBeInTheDocument();
     });
     expect(askButton).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('opens plain reading with the current reader context and closes it', async () => {
-    render(
-      <ReaderShell
-        entryId="entry-plain"
-        book={{ format: 'markdown', name: 'Test.md', text: '# Test' }}
-        theme="light"
-        error={null}
-        onToggleTheme={vi.fn()}
-        onClose={vi.fn()}
-        onOpenFile={vi.fn()}
-      />,
-    );
-
-    await screen.findByTestId('reader');
-    const plainButton = screen.getByRole('button', { name: 'Plain' });
-    await waitFor(() => {
-      expect(plainButton).toBeEnabled();
-    });
-    fireEvent.click(plainButton);
-
-    const dialog = await screen.findByRole('dialog', { name: 'Plain reading' });
-    expect(dialog).toBeInTheDocument();
-    expect(screen.getByTestId('plain-context')).toHaveTextContent(
-      'A source passage from the current page.',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close plain reading' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Plain reading' })).not.toBeInTheDocument();
-    });
-  });
-
-  it('toggles the floating thread closed from the Ask AI toolbar button', async () => {
+  it('toggles the full panel closed from the Ask AI toolbar button', async () => {
     render(
       <ReaderShell
         entryId="entry-2"
@@ -205,10 +159,10 @@ describe('ReaderShell Ask AI surfaces', () => {
 
     const askButton = screen.getByRole('button', { name: 'Ask AI' });
     fireEvent.click(askButton);
-    expect(await screen.findByRole('dialog', { name: 'Ask AI thread' })).toBeInTheDocument();
+    expect(await screen.findByRole('complementary', { name: 'Ask AI' })).toBeInTheDocument();
     fireEvent.click(askButton);
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Ask AI thread' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('complementary', { name: 'Ask AI' })).not.toBeInTheDocument();
     });
     expect(askButton).toHaveAttribute('aria-expanded', 'false');
   });

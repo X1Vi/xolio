@@ -50,14 +50,14 @@ export const aiAssistantArticle: DocArticle = {
     { kind: 'heading', id: 'ask-ai', text: 'Ask about a passage' },
     {
       kind: 'paragraph',
-      text: 'With text selected, open **Ask AI**. The selected passage appears under **Selected text** in a compact floating thread window that you can drag anywhere on the page. Choose a quick action or write a short question and press **Enter** or choose **Ask**. Answers stream into the thread as Markdown, and follow-up questions keep the earlier turns for context while the selected passage stays the primary source. While an answer is streaming, **Stop** cancels the browser request.',
+      text: 'With text selected, open **Ask AI**. The selected passage appears under **Selected text** in the full panel. Choose a quick action or write a short question and press **Enter** or choose **Ask**. Answers stream into the panel as Markdown, and follow-up questions keep the earlier turns for context while the selected passage stays the primary source. While an answer is streaming, **Stop** cancels the browser request.',
     },
     {
       kind: 'list',
       items: [
-        '**Move the window:** drag the header, or focus the grip button and use the arrow keys. The window stays inside the viewport.',
+        '**Compact window:** choose **Compact** to switch to the floating thread. Drag the header, or focus the grip button and use the arrow keys; the window stays inside the viewport.',
         '**Follow-ups:** ask another question in the same window to continue the thread. Choosing a different passage in the book starts a fresh thread.',
-        '**Full panel:** choose **Expand** for provider settings, saved-key controls, the full reading-action grid, and longer requests. Choose **Compact** in the full panel to return to the floating thread.',
+        '**Full panel:** choose **Expand** in the floating thread to return to provider settings, saved-key controls, the full reading-action grid, and longer requests.',
       ],
     },
     {
