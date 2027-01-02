@@ -177,6 +177,15 @@ describe('Library search, format filter, and sort', () => {
   });
 });
 
+describe('Built-in docs', () => {
+  it('links to the desktop docs from the header and footer', () => {
+    renderLibrary();
+
+    expect(screen.getByRole('link', { name: 'Docs' })).toHaveAttribute('href', '/docs');
+    expect(screen.getByRole('link', { name: 'Desktop guide' })).toHaveAttribute('href', '/docs');
+  });
+});
+
 describe('LaunchFree listing', () => {
   it('links to the Xolio listing with locally hosted theme badges', () => {
     renderLibrary();

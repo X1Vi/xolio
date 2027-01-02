@@ -293,6 +293,9 @@ export function Library(props: LibraryProps) {
           <a href="/lab" className="icon-button" title="Open Xolio 2.0 Lab">
             <UiIcon name="sparkles" /><span className="control-label">Lab</span>
           </a>
+          <a href="/docs" className="icon-button" title="Read the Xolio desktop guide">
+            <UiIcon name="docs" /><span className="control-label">Docs</span>
+          </a>
           <button type="button" className="primary-button" onClick={addBook}>
             <UiIcon name="plus" /> Add book
           </button>
@@ -526,6 +529,7 @@ export function Library(props: LibraryProps) {
       <footer className="library-footer">
         <span className="library-footer-note">Files and reading data stay on this device.</span>
         <nav className="library-footer-links" aria-label="Xolio links">
+          <a href="/docs">Desktop guide</a>
           <a
             href="https://product-catalogue.x1vi.workers.dev/?ref=xolio"
             target="_blank"

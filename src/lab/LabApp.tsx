@@ -748,6 +748,9 @@ export function LabApp(props: LabAppProps) {
               {contextConfig.engine === "meko" ? "Meko engine" : "Native engine"} ·{" "}
               {summaries.length} source{summaries.length === 1 ? "" : "s"}
             </span>
+            <a className="lab-btn lab-btn-quiet" href="/docs">
+              <BookOpen size={15} /> Docs
+            </a>
             <button type="button" className="lab-btn lab-btn-quiet" onClick={toggleTheme}>
               {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
               {theme === "dark" ? "Light" : "Dark"}

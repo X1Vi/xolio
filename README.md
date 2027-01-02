@@ -16,7 +16,8 @@ Xolio has no application server or account system. Books are opened locally. **W
 - Light and dark reader themes, plus reader display controls for text size, line spacing, and page width.
 - Optional AI actions: Simplify, Explain, Summarize, Key points, Stress test, Define terms, Context, Quiz me, and custom questions.
 - Full-page AI translation into English, with a glossary you can hover, tap, or focus on any word to see its meaning.
-- Streaming AI responses with Markdown, mathematical notation, and chemical equations.
+- Streaming AI responses with Markdown, mathematical notation, chemical equations, Mermaid diagrams, and AI-generated plots.
+- Interactive **AI plots** in reader Ask AI and Lab: line, bar, area, pie, scatter, and radar charts with tooltips, a legend, a data table, Source/Copy controls, and CSV export. Malformed chart output falls back to a readable error card without breaking the answer. See [`docs/ai-charts.md`](docs/ai-charts.md).
 
 ## Run locally
 
@@ -98,12 +99,19 @@ The Lab indexes books and context documents locally and gives cited answers with
 - **Ask options:** focus clusters, answer mode, context engine, web search, and previous-chat context live in the **Options** dialog so the Ask workspace stays uncluttered. A **Hold context** toggle next to the question box carries the last 5 chats from the same clusters into each question (adjustable from 1 to 20 with the −/+ stepper); you can also choose different clusters for chat context (independently of retrieval focus) or add earlier chats manually.
 - **Free public MCP connectors:** six curated read-only MCP servers need no account, API key, OAuth token, or payment: DeepWiki, Context7, Microsoft Learn, Cloudflare Docs, GitMCP, and Inciteful Literature. In **Ask**, type **`@`** in the question box for a keyword-filtered, highlighted picker (↑/↓ to move, Enter/Tab or click to select, Esc to close), or toggle the same connectors in **Options → Public MCP connectors**. Selected connectors show as removable chips, run in parallel before the agents, and contribute cited `(public MCP)` source passages plus audit-trace steps; failures are skipped with an info notice. **Lab → Settings → Free public MCP connectors** remains the direct handshake/tool inspector. See [`docs/public-mcp.md`](docs/public-mcp.md).
 - **Ask modes:** Answer, plan-first **Deep research** (edit the planner's queries and review a rough cost estimate before running), 3-agent review, Evidence brief, and Review/quiz.
+- **AI plots:** ask Lab to graph, plot, or compare numeric data and the AI emits a validated fenced `chart` JSON block rendered as a theme-aware line, bar, area, pie, scatter, or radar plot. Works with DeepSeek and every other configured provider, including Deep Research and revision passes; invalid or oversized chart output falls back to an error card with the raw source. See [`docs/ai-charts.md`](docs/ai-charts.md).
 - **Verifiable answers:** clickable `[n]` citation chips open the cited passage and can jump to the source reader with the quote in view; deterministic quote checks flag quoted spans not found in retrieved sources. Deep research and team answers automatically run an AI-assisted claim-level citation check (also available on demand); it is not proof.
 - **Audit and exports:** **Context & audit** keeps retrieved passages, research queries, token/cost/latency traces, quote checks, and claim checks. Exporting a chat to Markdown does not add the generated answer to your sources.
 - **Durable workspace:** Sources, Ask, Evaluate, and Settings stay mounted when switching tabs, unsent questions are kept as a tab draft, and closing the page warns while work is in progress. Errors keep the question available for **Retry**.
 - **Evaluate:** the Theme 08 20-question benchmark is available from the **Evaluate** tab with pre-run projections and result/trace exports.
 - **Desktop snapshot:** Chromium browsers can connect a folder to save `xolio-lab.json` (chats, readable source text, clusters, summaries, traces). Existing PDF bytes and source URLs are preserved on restore, and an unreadable snapshot is left untouched while saving is paused with a repair warning. Generated artifacts are never silently overwritten when exporting.
 - **Keys:** In **Lab → Settings → Encrypted key vault**, save your AI provider API key (for example DeepSeek) and Meko API key together under one password, then unlock them in Lab or the Reader (see [Privacy and storage](#privacy-and-storage)). Lab key overrides and Meko keys stay in tab-scoped `sessionStorage`; the vault stores only the encrypted payload. Scanned image-only PDFs are rejected rather than indexed as empty text.
+
+## Built-in desktop docs (`/docs`)
+
+The desktop app ships its own guide at `/docs`. Open **Docs** from the Library, Reader, or Lab header, or use **Desktop guide** in the Library footer. This section is desktop-only and is not part of `xolio-mobile`.
+
+Guides are typed content modules in `src/docs/articles/`; register a new guide in `src/docs/content.ts` and it automatically appears in sidebar navigation, docs search, the on-page table of contents, and previous/next links. Inline formatting supports `**bold**`, `` `code` ``, and `[links](/docs/...)`. Keep guide claims aligned with the actual UI and add tests for new navigation or search behavior.
 
 ## Production build and Cloudflare deployment
 
@@ -165,14 +173,15 @@ npm run check        # All local release checks
 
 The GitHub Actions workflow runs installation, local checks, and a production dependency audit on pushes and pull requests. Dependency audit failures must be reviewed before release. The secret scanner reports filenames and rule names without printing matched values; it cannot detect every possible secret or personal document.
 
-Built with React, TypeScript, and Vite. PDF.js renders PDFs, epub.js renders EPUBs, react-markdown renders Markdown, KaTeX handles math and chemistry, and the AI SDK provides streaming model adapters.
+Built with React, TypeScript, and Vite. PDF.js renders PDFs, epub.js renders EPUBs, react-markdown renders Markdown, KaTeX handles math and chemistry, Recharts renders AI-generated plots, Mermaid renders diagrams, and the AI SDK provides streaming model adapters.
 
 ```text
 src/
   App.tsx             Library and reader state
   components/         Library, format readers, search, marks, and AI panel
+  docs/               Built-in desktop guide (`/docs`): content, search, routing, and UI
   ai/                 Providers, settings, prompts, streaming, and safe errors
-  lib/                File loading, IndexedDB, marks, search, and anchors
+  lib/                File loading, IndexedDB, marks, search, anchors, Mermaid, and AI plots
   hooks/              Theme and keyboard controls
   version.ts          App name and version
 scripts/
