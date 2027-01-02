@@ -7859,6 +7859,38 @@
   box-shadow: inset 0 0 0 2px var(--lab-accent);
 }
 
+.lab-atlas-canvas-wrap:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--lab-bg);
+}
+
+.lab-atlas-canvas-wrap.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--lab-bg);
+}
+
+.lab-atlas-canvas-wrap:fullscreen .lab-atlas-canvas-tools,
+.lab-atlas-canvas-wrap.is-expanded .lab-atlas-canvas-tools {
+  top: max(0.5rem, env(safe-area-inset-top));
+  right: max(0.5rem, env(safe-area-inset-right));
+}
+
+.lab-atlas-canvas-wrap:fullscreen .lab-atlas-peek,
+.lab-atlas-canvas-wrap.is-expanded .lab-atlas-peek {
+  bottom: max(0.55rem, env(safe-area-inset-bottom));
+  left: max(0.55rem, env(safe-area-inset-left));
+}
+
 .lab-atlas-canvas-tools {
   position: absolute;
   top: 0.5rem;

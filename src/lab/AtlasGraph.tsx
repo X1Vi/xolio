@@ -1,8 +1,10 @@
+import { Maximize, Minimize } from "./icons";
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -112,10 +114,13 @@ export function AtlasGraphView(props: AtlasGraphViewProps) {
   const hoverIdRef = useRef<string | null>(null);
   const rafRef = useRef<number | null>(null);
   const drawRef = useRef<() => void>(() => undefined);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
 
   const layout = useMemo(() => layoutAtlasGraph(graph), [graph]);
   const nodeById = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const selectedNode = selectedNodeId !== null ? (nodeById.get(selectedNodeId) ?? null) : null;
+  const expanded = isFullscreen || pseudoFullscreen;
 
   const scheduleDraw = useCallback((): void => {
     if (rafRef.current !== null) return;
@@ -489,6 +494,66 @@ export function AtlasGraphView(props: AtlasGraphViewProps) {
     };
   }, [zoomAt]);
 
+  // ── Full screen ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const onChange = (): void => {
+      setIsFullscreen(document.fullscreenElement === wrapRef.current);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+    };
+  }, []);
+
+  // Overlay fallback (for browsers without element fullscreen, e.g. iPhone Safari).
+  useEffect(() => {
+    if (!pseudoFullscreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setPseudoFullscreen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [pseudoFullscreen]);
+
+  // Refit the graph after entering or leaving full screen.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      resize();
+      viewRef.current = { tx: 0, ty: 0, scale: 1 };
+      scheduleDraw();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }, [expanded, resize, scheduleDraw]);
+
+  const toggleFullscreen = useCallback(async (): Promise<void> => {
+    const wrap = wrapRef.current;
+    if (wrap === null) return;
+    if (document.fullscreenElement === wrap) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (pseudoFullscreen) {
+      setPseudoFullscreen(false);
+      return;
+    }
+    if (typeof wrap.requestFullscreen === "function") {
+      try {
+        await wrap.requestFullscreen();
+        return;
+      } catch {
+        // Native fullscreen was refused; fall back to the overlay below.
+      }
+    }
+    setPseudoFullscreen(true);
+  }, [pseudoFullscreen]);
+
   const eventPoint = (event: ReactPointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -679,7 +744,11 @@ export function AtlasGraphView(props: AtlasGraphViewProps) {
   };
 
   return (
-    <div className="lab-atlas-canvas-wrap" ref={wrapRef}>
+    <div
+      className={`lab-atlas-canvas-wrap ${pseudoFullscreen ? "is-expanded" : ""}`}
+      data-fullscreen={expanded ? "true" : "false"}
+      ref={wrapRef}
+    >
       <canvas
         ref={canvasRef}
         className="lab-atlas-canvas"
@@ -708,12 +777,13 @@ export function AtlasGraphView(props: AtlasGraphViewProps) {
             <strong>{selectedNode.label}</strong>
             <span>
               {KIND_LABELS[selectedNode.kind]} · {selectedNode.degree} link
-              {selectedNode.degree === 1 ? "" : "s"} · details below
+              {selectedNode.degree === 1 ? "" : "s"}
+              {expanded ? "" : " · details below"}
             </span>
           </span>
         </div>
       )}
-      <div className="lab-atlas-canvas-tools" aria-label="Graph zoom controls">
+      <div className="lab-atlas-canvas-tools" aria-label="Graph controls">
         <button
           type="button"
           className="lab-atlas-tool"
@@ -721,6 +791,7 @@ export function AtlasGraphView(props: AtlasGraphViewProps) {
             zoomCenter(1.25);
           }}
           title="Zoom in"
+          aria-label="Zoom in"
         >
           +
         </button>
@@ -731,6 +802,7 @@ export function AtlasGraphView(props: AtlasGraphViewProps) {
             zoomCenter(0.8);
           }}
           title="Zoom out"
+          aria-label="Zoom out"
         >
           −
         </button>
@@ -743,6 +815,18 @@ export function AtlasGraphView(props: AtlasGraphViewProps) {
           title="Fit graph"
         >
           Fit
+        </button>
+        <button
+          type="button"
+          className="lab-atlas-tool"
+          onClick={() => {
+            void toggleFullscreen();
+          }}
+          title={expanded ? "Exit full screen" : "Full screen"}
+          aria-label={expanded ? "Exit full screen" : "Full screen"}
+          aria-pressed={expanded}
+        >
+          {expanded ? <Minimize size={15} aria-hidden /> : <Maximize size={15} aria-hidden />}
         </button>
       </div>
     </div>
