@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   evaluateFormulaExpression,
+  inferFormulaAxisAlias,
   parseFormulaExpression,
   sampleFormulaExpression,
 } from './formulaExpression';
 
-function parse(expression: string, variables: readonly string[] = []) {
-  const result = parseFormulaExpression(expression, variables);
+function parse(expression: string, variables: readonly string[] = [], axisKey = 'x') {
+  const result = parseFormulaExpression(expression, variables, axisKey);
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error(result.error);
   return result.ast;
@@ -53,6 +54,25 @@ describe('parseFormulaExpression', () => {
 
   it('returns NaN for missing runtime variables instead of throwing', () => {
     expect(evaluateFormulaExpression(parse('a + 1', ['a']), {})).toBeNaN();
+  });
+
+  it('infers one undeclared horizontal symbol when the expression does not use x', () => {
+    expect(inferFormulaAxisAlias('a*3.5 + 10', [])).toBe('a');
+    expect(inferFormulaAxisAlias('rate*x + 2', ['rate'])).toBeNull();
+    expect(inferFormulaAxisAlias('a + b', [])).toBeNull();
+    expect(inferFormulaAxisAlias('sin(x)', [])).toBeNull();
+    expect(inferFormulaAxisAlias('m * 2', ['m'])).toBeNull();
+  });
+
+  it('parses and samples expressions using an inferred or explicit axis alias', () => {
+    const aliased = parse('a*3.5 + 10', [], 'a');
+    expect(evaluateFormulaExpression(aliased, { a: 2 })).toBe(17);
+    expect(sampleFormulaExpression(aliased, -1, 1, {}, 3, 'a')).toEqual([
+      { x: -1, y: 6.5 },
+      { x: 0, y: 10 },
+      { x: 1, y: 13.5 },
+    ]);
+    expect(parseFormulaExpression('a*3.5 + 10', []).ok).toBe(false);
   });
 });
 

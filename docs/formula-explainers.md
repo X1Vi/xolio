@@ -80,12 +80,14 @@ Whole block limit: **32,000 characters**. Unknown extra keys are ignored.
 
 ### Graph (`explore`) rules
 
-- `x` is always the horizontal variable. `expression` is the right-hand side only: `y = expression`.
+- `x` is the standard horizontal variable. `expression` is the right-hand side only: `y = expression`.
+- If the model names the horizontal variable differently — for example `a*3.5 + 10` with the x-axis label “Scale factor a” — Xolio infers that single obvious axis symbol automatically. Authors can also declare it explicitly with optional `"xKey": "a"`.
 - Allowed syntax: numbers, `x`, variable keys, `+ - * / ^`, parentheses, constants `pi` and `e`, and functions `sqrt`, `abs`, `sin`, `cos`, `tan`, `exp`, `log`, `ln`, `sign`, `floor`, `ceil`, `round`.
 - Explicit multiplication is required (`a*x^2`, never `ax^2`). `=` is rejected.
 - 0–4 slider variables with unique lowercase keys (`m`, `a`, `rate`). Keys cannot be reserved: `x`, `pi`, `e`, or function names.
 - Each variable has finite `value`, `min`, `max`, `step`; `min < max`, `value` inside the range, and `step ≤ max − min`.
 - `xMin < xMax`; numbers are bounded to ±1e12. The expression is limited to 200 characters.
+- Optional `xKey` names the horizontal symbol (lowercase identifier; default `x`). It cannot be a function name, constant `pi`/`e`, or duplicate a slider key. Without `xKey`, inference only accepts a single undeclared symbol when it is short or appears as a word in `xLabel`; typos such as `unknown` are still rejected.
 
 ## Error safety
 
@@ -105,6 +107,6 @@ Whole block limit: **32,000 characters**. Unknown extra keys are ignored.
 - `src/lib/FormulaExplainer.tsx` + `formulaExplainer.css` — teaching card, KaTeX rendering, interactive sliders, fallback UI.
 - `src/lib/markdownRenderer.tsx` — routes fenced `formula` blocks; leaves normal code fences alone.
 - `src/lib/clipboard.ts` — shared copy helper used by charts and formula cards.
-- `src/lib/formulaExpression.test.ts`, `formulaSpec.test.ts`, `FormulaExplainer.test.tsx` — parser, validation, rendering, slider, fallback, and XSS tests.
+- `src/lib/formulaExpression.test.ts`, `formulaSpec.test.ts`, `FormulaExplainer.test.tsx` — parser, axis-alias inference, validation, rendering, slider, fallback, and XSS tests, including a regression case for the reported “Linearity of expectation” answer (`a*3.5 + 10` with no declared slider variables).
 
 Recharts is already lazily loaded through `ChartPlot`, so equation cards add no new dependency. MathJax, `react-katex`, `mathsteps`, and external Desmos/GeoGebra widgets are intentionally not used: KaTeX is already the renderer, `react-katex` stops at React 19, `mathsteps` is archived, and external apps conflict with the local-first/CSP design.

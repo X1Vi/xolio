@@ -265,10 +265,42 @@ function parseExpression(
   return ast;
 }
 
+/**
+ * If an expression does not use `x` and contains exactly one other plain
+ * identifier not declared as a slider variable, return that identifier as a
+ * candidate horizontal-axis symbol (for example `a` in `a*3.5 + 10`).
+ */
+export function inferFormulaAxisAlias(
+  expression: string,
+  variableKeys: readonly string[],
+): string | null {
+  let tokens: Token[];
+  try {
+    tokens = tokenize(expression.trim());
+  } catch {
+    return null;
+  }
+  const declared = new Set(variableKeys);
+  const unknown = new Set<string>();
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token?.kind !== 'ident') continue;
+    if (declared.has(token.value) || token.value === 'pi' || token.value === 'e') continue;
+    const next = tokens[index + 1];
+    if (next?.kind === 'lparen') continue;
+    if (token.value === 'x') return null;
+    unknown.add(token.value);
+  }
+  if (unknown.size !== 1) return null;
+  const [candidate] = [...unknown];
+  return candidate !== undefined && /^[a-z][a-z0-9_]{0,15}$/.test(candidate) ? candidate : null;
+}
+
 /** Parse an AI-authored right-hand-side expression without executing code. */
 export function parseFormulaExpression(
   expression: string,
   allowedVariables: readonly string[],
+  axisKey = 'x',
 ): FormulaExpressionParseResult {
   const trimmed = expression.trim();
   if (trimmed === '') {
@@ -278,7 +310,7 @@ export function parseFormulaExpression(
     return { ok: false, error: 'Graph expression is too long (max 200 characters).' };
   }
   try {
-    return { ok: true, ast: parseExpression(trimmed, new Set(['x', ...allowedVariables])) };
+    return { ok: true, ast: parseExpression(trimmed, new Set([axisKey, ...allowedVariables])) };
   } catch (cause) {
     if (cause instanceof FormulaExpressionError) {
       return { ok: false, error: cause.message };
@@ -332,6 +364,7 @@ export function sampleFormulaExpression(
   xMax: number,
   variables: Readonly<Record<string, number>>,
   count = 64,
+  axisKey = 'x',
 ): FormulaSamplePoint[] {
   const total = Math.min(160, Math.max(2, Math.round(count)));
   if (!Number.isFinite(xMin) || !Number.isFinite(xMax) || xMax <= xMin) {
@@ -340,7 +373,7 @@ export function sampleFormulaExpression(
   const points: FormulaSamplePoint[] = [];
   for (let index = 0; index < total; index += 1) {
     const x = xMin + ((xMax - xMin) * index) / (total - 1);
-    const y = evaluateFormulaExpression(ast, { ...variables, x });
+    const y = evaluateFormulaExpression(ast, { ...variables, [axisKey]: x });
     if (Number.isFinite(y) && Math.abs(y) <= MAX_SAMPLE_ABS) {
       points.push({ x, y });
     }

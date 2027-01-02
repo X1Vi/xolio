@@ -225,7 +225,14 @@ function buildExploreChartSpec(
   ast: FormulaExpressionNode,
   values: Readonly<Record<string, number>>,
 ): ChartSpec | null {
-  const points = sampleFormulaExpression(ast, explore.xMin, explore.xMax, values, PLOT_SAMPLES);
+  const points = sampleFormulaExpression(
+    ast,
+    explore.xMin,
+    explore.xMax,
+    values,
+    PLOT_SAMPLES,
+    explore.xKey,
+  );
   if (points.length < 2) {
     return null;
   }
@@ -246,6 +253,7 @@ function FormulaExplorePanel({ explore }: { readonly explore: FormulaExplore }):
       parseFormulaExpression(
         explore.expression,
         explore.variables.map((variable) => variable.key),
+        explore.xKey,
       ),
     [explore],
   );

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parseFormulaExpression } from './formulaExpression';
+import { inferFormulaAxisAlias, parseFormulaExpression } from './formulaExpression';
 
 export const MAX_FORMULA_SOURCE_CHARS = 32_000;
 export const MAX_FORMULA_SYMBOLS = 12;
@@ -57,6 +57,7 @@ export interface FormulaVariable {
 }
 
 export interface FormulaExplore {
+  readonly xKey: string;
   readonly xLabel: string;
   readonly yLabel: string;
   readonly xMin: number;
@@ -137,6 +138,14 @@ const variableSchema = z.object({
 });
 
 const exploreSchema = z.object({
+  xKey: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-z][a-z0-9_]{0,15}$/,
+      'xKey must be a short lowercase identifier such as x, a, or t.',
+    )
+    .optional(),
   xLabel: requiredText(60, 'X-axis label'),
   yLabel: requiredText(60, 'Y-axis label'),
   xMin: boundedNumber,
@@ -220,18 +229,51 @@ const formulaSpecSchema = z
         });
       }
     });
-    const expression = parseFormulaExpression(
-      explore.expression,
-      explore.variables.map((variable) => variable.key),
-    );
-    if (!expression.ok) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['explore', 'expression'],
-        message: expression.error,
-      });
+    if (explore.xKey !== undefined) {
+      if (explore.xKey !== 'x' && FORMULA_RESERVED_KEYS.includes(explore.xKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['explore', 'xKey'],
+          message: `"${explore.xKey}" is reserved. Choose a different horizontal variable key.`,
+        });
+      }
+      if (seenKeys.has(explore.xKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['explore', 'xKey'],
+          message: `xKey "${explore.xKey}" duplicates a slider variable key.`,
+        });
+      }
     }
   });
+
+function resolveExploreXKey(
+  expression: string,
+  xLabel: string,
+  variableKeys: readonly string[],
+  explicitXKey: string | undefined,
+): { readonly ok: true; readonly xKey: string } | { readonly ok: false; readonly error: string } {
+  if (explicitXKey !== undefined) {
+    const parsed = parseFormulaExpression(expression, variableKeys, explicitXKey);
+    return parsed.ok ? { ok: true, xKey: explicitXKey } : { ok: false, error: parsed.error };
+  }
+  const direct = parseFormulaExpression(expression, variableKeys);
+  if (direct.ok) {
+    return { ok: true, xKey: 'x' };
+  }
+  const alias = inferFormulaAxisAlias(expression, variableKeys);
+  if (alias !== null) {
+    const labelWords = xLabel.toLowerCase().split(/[^a-z0-9_]+/);
+    const likelyAxis = alias.length <= 2 || labelWords.includes(alias);
+    if (likelyAxis) {
+      const parsed = parseFormulaExpression(expression, variableKeys, alias);
+      if (parsed.ok) {
+        return { ok: true, xKey: alias };
+      }
+    }
+  }
+  return { ok: false, error: direct.error };
+}
 
 function compactError(error: z.ZodError): string {
   const issue = error.issues[0];
@@ -289,26 +331,36 @@ export function parseFormulaSpec(source: string): FormulaParseResult {
     value.example === undefined
       ? undefined
       : { setup: value.example.setup, work: value.example.work, result: value.example.result };
-  const explore =
-    value.explore === undefined
-      ? undefined
-      : {
-          xLabel: value.explore.xLabel,
-          yLabel: value.explore.yLabel,
-          xMin: value.explore.xMin,
-          xMax: value.explore.xMax,
-          expression: value.explore.expression.trim(),
-          variables: value.explore.variables.map((variable) => ({
-            key: variable.key,
-            symbol: variable.symbol,
-            label: variable.label,
-            value: variable.value,
-            min: variable.min,
-            max: variable.max,
-            step: variable.step,
-            ...cleanUnit(variable.unit),
-          })),
-        };
+  let explore: FormulaExplore | undefined;
+  if (value.explore !== undefined) {
+    const axis = resolveExploreXKey(
+      value.explore.expression,
+      value.explore.xLabel,
+      value.explore.variables.map((variable) => variable.key),
+      value.explore.xKey,
+    );
+    if (!axis.ok) {
+      return { ok: false, error: `explore.expression: ${axis.error}` };
+    }
+    explore = {
+      xKey: axis.xKey,
+      xLabel: value.explore.xLabel,
+      yLabel: value.explore.yLabel,
+      xMin: value.explore.xMin,
+      xMax: value.explore.xMax,
+      expression: value.explore.expression.trim(),
+      variables: value.explore.variables.map((variable) => ({
+        key: variable.key,
+        symbol: variable.symbol,
+        label: variable.label,
+        value: variable.value,
+        min: variable.min,
+        max: variable.max,
+        step: variable.step,
+        ...cleanUnit(variable.unit),
+      })),
+    };
+  }
   return {
     ok: true,
     spec: {
