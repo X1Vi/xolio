@@ -41,6 +41,43 @@ describe('buildSelectionPrompt', () => {
     expect(prompt.length).toBeLessThan(15000);
   });
 
+  it('includes thread history in chronological order for follow-up questions', () => {
+    const { system, prompt } = buildSelectionPrompt({
+      selection: 'The selected passage.',
+      instructions: 'Answer the follow-up briefly.',
+      question: 'Why does that follow?',
+      history: [
+        { role: 'user', content: 'First question' },
+        { role: 'assistant', content: 'First answer' },
+        { role: 'user', content: 'Second question' },
+        { role: 'assistant', content: 'Second answer' },
+      ],
+    });
+    expect(prompt).toContain('Conversation so far');
+    expect(prompt.indexOf('First question')).toBeLessThan(prompt.indexOf('First answer'));
+    expect(prompt.indexOf('First answer')).toBeLessThan(prompt.indexOf('Second question'));
+    expect(prompt.indexOf('Second question')).toBeLessThan(prompt.indexOf('Second answer'));
+    expect(prompt).toContain('Task: Answer the follow-up briefly.');
+    expect(prompt).toContain('Also answer this question: Why does that follow?');
+    expect(system).toContain('earlier assistant replies are not new source evidence');
+  });
+
+  it('bounds long thread history and keeps the most recent turns', () => {
+    const history = Array.from({ length: 16 }, (_, index) => ({
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      content: `${index === 0 ? 'Oldest turn' : `Turn ${String(index)}`} ${'x'.repeat(1500)}`,
+    }));
+    const { prompt } = buildSelectionPrompt({
+      selection: 'Passage.',
+      instructions: 'Continue.',
+      question: '',
+      history,
+    });
+    expect(prompt).toContain('Turn 15');
+    expect(prompt).not.toContain('Oldest turn');
+    expect(prompt.length).toBeLessThan(9000);
+  });
+
   it('tells the model to use markdown, LaTeX math, mhchem, and Mermaid diagrams', () => {
     const { system } = buildSelectionPrompt({ selection: 'x', instructions: 'y', question: '' });
     expect(system).toMatch(/Markdown/);

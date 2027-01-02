@@ -1,7 +1,7 @@
 import { streamText } from 'ai';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { describeAiError } from './errors';
-import { buildSelectionPrompt } from './prompt';
+import { buildSelectionPrompt, type AiThreadTurn } from './prompt';
 import { createLanguageModel, resolveModelName, resolveReasoningOffOptions } from './providers';
 import type { AiConfig } from './types';
 import { validateConfig } from './settings';
@@ -12,7 +12,12 @@ export interface AiQueryState {
   readonly answer: string;
   readonly status: AiStatus;
   readonly error: string | null;
-  readonly ask: (selection: string, instructions: string, question: string) => Promise<void>;
+  readonly ask: (
+    selection: string,
+    instructions: string,
+    question: string,
+    history?: readonly AiThreadTurn[],
+  ) => Promise<void>;
   readonly stop: () => void;
   readonly clear: () => void;
 }
@@ -42,7 +47,12 @@ export function useAiQuery(config: AiConfig): AiQueryState {
   }, []);
 
   const ask = useCallback(
-    async (selection: string, instructions: string, question: string) => {
+    async (
+      selection: string,
+      instructions: string,
+      question: string,
+      history?: readonly AiThreadTurn[],
+    ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -63,7 +73,12 @@ export function useAiQuery(config: AiConfig): AiQueryState {
         const model = await createLanguageModel(config);
         controller.signal.throwIfAborted();
         if (runIdRef.current !== runId) return;
-        const { system, prompt } = buildSelectionPrompt({ selection, instructions, question });
+        const { system, prompt } = buildSelectionPrompt({
+          selection,
+          instructions,
+          question,
+          ...(history !== undefined && history.length > 0 ? { history } : {}),
+        });
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
         let streamError: unknown = null;
         let receivedText = false;

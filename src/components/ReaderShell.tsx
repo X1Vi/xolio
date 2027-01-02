@@ -33,6 +33,9 @@ const MarkdownReader = lazy(() =>
 const AiPanel = lazy(() =>
   import('./AiPanel').then((module) => ({ default: module.AiPanelView })),
 );
+const AiThreadWindow = lazy(() =>
+  import('./AiThreadWindow').then((module) => ({ default: module.AiThreadWindow })),
+);
 const TranslatePage = lazy(() =>
   import('./TranslatePage').then((module) => ({ default: module.TranslatePage })),
 );
@@ -68,7 +71,7 @@ export function ReaderShell(props: ReaderShellProps) {
   const [jumpRequest, setJumpRequest] = useState<JumpRequest | null>(() =>
     resolveInitialJump(entryId, marks),
   );
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiSurface, setAiSurface] = useState<'closed' | 'thread' | 'panel'>('closed');
   const [translateOpen, setTranslateOpen] = useState(false);
   const [translateContext, setTranslateContext] = useState<AiReaderContext | null>(null);
   const [translateLoading, setTranslateLoading] = useState(false);
@@ -123,13 +126,13 @@ export function ReaderShell(props: ReaderShellProps) {
         if (context !== null) {
           setTranslateContext(context);
           setTranslateOpen(true);
-          setAiOpen(false);
+          setAiSurface('closed');
           return;
         }
         if (selection !== null && selection.text.trim() !== '') {
           setTranslateContext({ text: selection.text, label: 'Selected text' });
           setTranslateOpen(true);
-          setAiOpen(false);
+          setAiSurface('closed');
           return;
         }
         setTranslateNotice(
@@ -193,9 +196,10 @@ export function ReaderShell(props: ReaderShellProps) {
           <button
             type="button"
             className="icon-button ai-toggle"
+            aria-expanded={aiSurface !== 'closed'}
             onClick={() => {
               setTranslateOpen(false);
-              setAiOpen(true);
+              setAiSurface((current) => (current === 'closed' ? 'thread' : 'closed'));
             }}
           >
             <UiIcon name="sparkles" /><span className="action-label">Ask AI</span>
@@ -335,13 +339,30 @@ export function ReaderShell(props: ReaderShellProps) {
             )}
           </ErrorBoundary>
         </Suspense>
-        {aiOpen && (
+        {aiSurface === 'thread' && (
+          <Suspense fallback={null}>
+            <AiThreadWindow
+              selection={selection ?? EMPTY_SELECTION}
+              ai={ai}
+              onClose={() => {
+                setAiSurface('closed');
+              }}
+              onExpand={() => {
+                setAiSurface('panel');
+              }}
+            />
+          </Suspense>
+        )}
+        {aiSurface === 'panel' && (
           <Suspense fallback={null}>
             <AiPanel
               selection={selection ?? EMPTY_SELECTION}
               ai={ai}
               onClose={() => {
-                setAiOpen(false);
+                setAiSurface('closed');
+              }}
+              onCompact={() => {
+                setAiSurface('thread');
               }}
             />
           </Suspense>
@@ -356,7 +377,7 @@ export function ReaderShell(props: ReaderShellProps) {
               }}
               onOpenSettings={() => {
                 setTranslateOpen(false);
-                setAiOpen(true);
+                setAiSurface('panel');
               }}
             />
           </Suspense>

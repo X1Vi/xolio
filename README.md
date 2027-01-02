@@ -15,6 +15,7 @@ Xolio has no application server or account system. Books are opened locally. **W
 - Page navigation, PDF zoom, EPUB contents, and virtualized Markdown that renders large files as you scroll.
 - Light and dark reader themes, plus reader display controls for text size, line spacing, and page width.
 - Optional AI actions: Simplify, Explain, Summarize, Key points, Stress test, Define terms, Context, Quiz me, and custom questions.
+- Floating Ask AI thread: selecting text and opening **Ask AI** shows the passage in a compact draggable window. Ask short questions and follow-ups with thread context, or choose **Expand** for the full settings/action panel.
 - Full-page AI translation into English, with a glossary you can hover, tap, or focus on any word to see its meaning.
 - Streaming AI responses with Markdown, mathematical notation, chemical equations, Mermaid diagrams, and AI-generated plots.
 - Interactive **AI plots** in reader Ask AI and Lab: line, bar, area, pie, scatter, and radar charts with tooltips, a legend, a data table, Source/Copy controls, and CSV export. Malformed chart output falls back to a readable error card without breaking the answer. See [`docs/ai-charts.md`](docs/ai-charts.md).
@@ -78,7 +79,7 @@ Some remote providers or gateways block direct browser calls. The DeepSeek prese
 ## Privacy and storage
 
 - Books, library metadata, bookmarks, and highlights are stored in the browser or accessed through user-approved file handles. Xolio has no sync or upload backend and includes no analytics integration.
-- AI sends the selection, instructions, and question directly to your configured provider (OpenCode requests pass through this app's same-origin proxy and are forwarded to OpenCode). Translate sends the current page text instead of a selection. Responses remain in memory and are not saved as conversation history.
+- AI sends the selection, instructions, and question — plus earlier turns of the current Ask AI thread when you ask a follow-up — directly to your configured provider (OpenCode requests pass through this app's same-origin proxy and are forwarded to OpenCode). Translate sends the current page text instead of a selection. Responses remain in memory and are not saved as conversation history.
 - Keys stay in memory by default. Closing or reloading the app discards keys that were not saved securely.
 - **Save key securely** encrypts the key locally with AES-256-GCM. Its encryption key is derived from the vault password with PBKDF2-HMAC-SHA-256, a unique random salt, and 600,000 iterations. The same vault (and password) can also hold your Meko API key and can be unlocked from either the Reader or **Lab → Settings**; unlocking works even if your current provider preferences changed, because the saved provider identity is applied with the key. The password is never stored: after reopening Xolio, unlock the vault once for that browser session. Encrypted storage requires HTTPS or localhost.
 - Local encryption protects a locked key copied from browser storage, but it cannot protect an unlocked key from malicious browser extensions or JavaScript running on the same origin. Use a dedicated origin and do not save keys on shared devices.

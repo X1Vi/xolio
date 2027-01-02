@@ -11,6 +11,7 @@ import { useAiConfig, validateConfig, type AiConfigState } from '../ai/settings'
 import type { ProviderId } from '../ai/types';
 import { useAiQuery } from '../ai/useAiQuery';
 import { MIN_VAULT_PASSPHRASE_LENGTH } from '../ai/vault';
+import { simplifyPassage } from '../ai/selection';
 import type { SelectionInfo } from '../lib/marks';
 import {
   MIN_AI_PANEL_WIDTH,
@@ -31,26 +32,11 @@ const KEYBOARD_RESIZE_STEP_LARGE = 48;
 interface AiPanelProps {
   readonly selection: SelectionInfo;
   readonly onClose: () => void;
+  readonly onCompact?: () => void;
 }
 
 interface AiPanelViewProps extends AiPanelProps {
   readonly ai: AiConfigState;
-}
-
-function simplifyPassage(selection: SelectionInfo): string {
-  const before = selection.aiContextBefore ?? '';
-  const after = selection.aiContextAfter ?? '';
-  if (selection.location.kind !== 'epub' || (before === '' && after === '')) {
-    return selection.text;
-  }
-  return [
-    'Context before (reference only):',
-    before,
-    'Passage to simplify:',
-    selection.text,
-    'Context after (reference only):',
-    after,
-  ].join('\n\n');
 }
 
 export function AiPanel(props: AiPanelProps) {
@@ -58,7 +44,7 @@ export function AiPanel(props: AiPanelProps) {
   return <AiPanelView {...props} ai={ai} />;
 }
 
-export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
+export function AiPanelView({ selection, onClose, onCompact, ai }: AiPanelViewProps) {
   const {
     config,
     vaultStatus,
@@ -237,6 +223,16 @@ export function AiPanelView({ selection, onClose, ai }: AiPanelViewProps) {
           <span className="ai-panel-subtitle">{`${preset.label} · ${modelName}`}</span>
         </div>
         <div className="toolbar-group">
+          {onCompact !== undefined && (
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onCompact}
+              aria-label="Switch to compact Ask AI thread"
+            >
+              Compact
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"

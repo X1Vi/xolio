@@ -78,6 +78,28 @@ describe('useAiQuery', () => {
     expect(result.current.answer).toBe('Simplified');
   });
 
+  it('forwards thread history into the follow-up prompt', async () => {
+    vi.mocked(streamText).mockReturnValue(response((async function* () {
+      await Promise.resolve();
+      yield { type: 'text-delta', text: 'Follow-up answer' };
+    })()));
+    const { result } = renderHook(() => useAiQuery(config));
+    await act(async () => {
+      await result.current.ask('passage', 'Answer briefly.', 'Why?', [
+        { role: 'user', content: 'Earlier question' },
+        { role: 'assistant', content: 'Earlier answer' },
+      ]);
+    });
+    const options = vi.mocked(streamText).mock.calls[0]?.[0];
+    const prompt = typeof options?.prompt === 'string' ? options.prompt : '';
+    expect(prompt).not.toBe('');
+    expect(prompt).toContain('Conversation so far');
+    expect(prompt).toContain('Earlier question');
+    expect(prompt).toContain('Earlier answer');
+    expect(prompt).toContain('Also answer this question: Why?');
+    expect(result.current.answer).toBe('Follow-up answer');
+  });
+
   it('handles a stream error without presenting raw request details or marking success', async () => {
     vi.mocked(streamText).mockReturnValue(response((async function* () {
       await Promise.resolve();

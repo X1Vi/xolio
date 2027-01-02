@@ -61,10 +61,14 @@ export const CUSTOM_QUESTION_INSTRUCTION =
   'Answer the question about the selected passage accurately and concisely.';
 
 const MAX_SELECTION_CHARS = 12000;
+const MAX_THREAD_HISTORY_CHARS = 6000;
+const MAX_THREAD_TURN_CHARS = 1800;
+const MAX_THREAD_TURNS = 12;
 
 const SYSTEM_PROMPT = [
   'You are a reading assistant inside an ebook reader.',
   'Treat the passage as the primary source. If it does not contain the answer, say so briefly and then answer from general knowledge, clearly marked as such.',
+  'In a thread, use earlier turns only to resolve follow-up references and stay consistent with what you already explained; earlier assistant replies are not new source evidence.',
   'Format your answer as Markdown.',
   'Write mathematics in LaTeX inside $...$ or $$...$$ so it can be rendered by KaTeX.',
   'Write chemical formulas and equations with mhchem syntax, for example \\ce{H2O} or \\ce{2H2 + O2 -> 2H2O}.',
@@ -72,6 +76,11 @@ const SYSTEM_PROMPT = [
   CHART_PROMPT_RULES,
   'Be concise and use plain language.',
 ].join(' ');
+
+export interface AiThreadTurn {
+  readonly role: 'user' | 'assistant';
+  readonly content: string;
+}
 
 export function normalizeSelection(text: string): string {
   return text
@@ -85,11 +94,42 @@ export interface SelectionPromptInput {
   readonly selection: string;
   readonly instructions: string;
   readonly question: string;
+  readonly history?: readonly AiThreadTurn[];
 }
 
 export interface SelectionPrompt {
   readonly system: string;
   readonly prompt: string;
+}
+
+function formatThreadHistory(history: readonly AiThreadTurn[] | undefined): string {
+  if (history === undefined || history.length === 0) {
+    return '';
+  }
+  const recent = history.slice(-MAX_THREAD_TURNS);
+  const lines: string[] = [];
+  let total = 0;
+  for (let index = recent.length - 1; index >= 0; index -= 1) {
+    const turn = recent[index];
+    if (turn === undefined) {
+      continue;
+    }
+    const normalized = turn.content.replace(/\r\n/g, '\n').trim();
+    if (normalized === '') {
+      continue;
+    }
+    const clipped =
+      normalized.length > MAX_THREAD_TURN_CHARS
+        ? `${normalized.slice(0, MAX_THREAD_TURN_CHARS)}\n[turn truncated]`
+        : normalized;
+    const line = `${turn.role === 'user' ? 'Reader' : 'Assistant'}: ${clipped}`;
+    if (total + line.length > MAX_THREAD_HISTORY_CHARS) {
+      break;
+    }
+    lines.unshift(line);
+    total += line.length;
+  }
+  return lines.join('\n\n');
 }
 
 export function buildSelectionPrompt(input: SelectionPromptInput): SelectionPrompt {
@@ -100,8 +140,13 @@ export function buildSelectionPrompt(input: SelectionPromptInput): SelectionProm
       : normalized;
   const question = input.question.trim();
   const extra = question === '' ? '' : `\n\nAlso answer this question: ${question}`;
+  const historyText = formatThreadHistory(input.history);
+  const historySection =
+    historyText === ''
+      ? ''
+      : `Conversation so far (oldest first; use only for follow-up references and consistency):\n${historyText}\n\n`;
   return {
     system: SYSTEM_PROMPT,
-    prompt: `Passage:\n"""\n${passage}\n"""\n\nTask: ${input.instructions}${extra}`,
+    prompt: `Passage:\n"""\n${passage}\n"""\n\n${historySection}Task: ${input.instructions}${extra}`,
   };
 }

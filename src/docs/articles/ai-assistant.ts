@@ -50,7 +50,15 @@ export const aiAssistantArticle: DocArticle = {
     { kind: 'heading', id: 'ask-ai', text: 'Ask about a passage' },
     {
       kind: 'paragraph',
-      text: 'With text selected, open **Ask AI**. The selected passage appears under **Selected text**. Choose one of the reading actions or write your own question and choose **Ask**. Answers stream into the panel as Markdown; while an answer is streaming, **Stop** cancels the browser request.',
+      text: 'With text selected, open **Ask AI**. The selected passage appears under **Selected text** in a compact floating thread window that you can drag anywhere on the page. Choose a quick action or write a short question and press **Enter** or choose **Ask**. Answers stream into the thread as Markdown, and follow-up questions keep the earlier turns for context while the selected passage stays the primary source. While an answer is streaming, **Stop** cancels the browser request.',
+    },
+    {
+      kind: 'list',
+      items: [
+        '**Move the window:** drag the header, or focus the grip button and use the arrow keys. The window stays inside the viewport.',
+        '**Follow-ups:** ask another question in the same window to continue the thread. Choosing a different passage in the book starts a fresh thread.',
+        '**Full panel:** choose **Expand** for provider settings, saved-key controls, the full reading-action grid, and longer requests. Choose **Compact** in the full panel to return to the floating thread.',
+      ],
     },
     {
       kind: 'table',
@@ -83,7 +91,7 @@ export const aiAssistantArticle: DocArticle = {
     },
     {
       kind: 'paragraph',
-      text: 'Answers can include Markdown, mathematical notation, chemical equations, and Mermaid diagrams. Reader answers stay in memory and are not saved as conversation history.',
+      text: 'Answers can include Markdown, mathematical notation, chemical equations, and Mermaid diagrams. Reader thread turns stay in memory only while the window is open and are not saved as conversation history.',
     },
     { kind: 'heading', id: 'ai-plots', text: 'Charts and plots' },
     {

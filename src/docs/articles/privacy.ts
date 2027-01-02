@@ -40,7 +40,7 @@ export const privacyArticle: DocArticle = {
     {
       kind: 'list',
       items: [
-        '**Ask AI** sends the selected passage, any nearby reference context, your instructions, and your question to your configured provider.',
+        '**Ask AI** sends the selected passage, any nearby reference context, your instructions, and your question to your configured provider. Follow-up questions in the floating thread also send the earlier turns of that thread so the model can keep context.',
         '**Translate** sends the text of the page you are currently viewing, and uses the same provider, model, key, and endpoint as Ask AI.',
         '**Lab** sends retrieved passages, your question, and any settings needed for the chosen mode. The Native engine keeps indexing and retrieval local; the optional Meko engine sends source text to Meko when you use it.',
         '**OpenCode** requests pass through this app’s same-origin proxy because OpenCode does not allow direct browser requests. The key is forwarded per request and is not stored, logged, or echoed by the proxy route.',
