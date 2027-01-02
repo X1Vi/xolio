@@ -1,7 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ForwardedRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiConfigState } from '../ai/settings';
-import type { SelectionInfo } from '../lib/marks';
+import type {
+  AiReaderContext,
+  ReaderHandle,
+  ReaderLocation,
+  SelectionInfo,
+} from '../lib/marks';
 import { ReaderShell } from './ReaderShell';
 
 const selectedPassage: SelectionInfo = {
@@ -11,16 +17,54 @@ const selectedPassage: SelectionInfo = {
   location: { kind: 'markdown', page: 0, label: 'Page 1' },
 };
 
-vi.mock('./MarkdownReader', () => ({
-  MarkdownReader: (props: { readonly onSelectionChange: (selection: SelectionInfo) => void }) => (
-    <div data-testid="reader">
-      <button
-        type="button"
-        onClick={() => {
-          props.onSelectionChange(selectedPassage);
-        }}
-      >
-        Select passage
+vi.mock('./MarkdownReader', async () => {
+  const React = await import('react');
+  const location: ReaderLocation = { kind: 'markdown', page: 0, label: 'Page 1' };
+  const context: AiReaderContext = {
+    text: 'A source passage from the current page.',
+    label: 'Page 1',
+  };
+  return {
+    MarkdownReader: React.forwardRef(function MarkdownReader(
+      props: {
+        readonly onSelectionChange: (selection: SelectionInfo) => void;
+        readonly onLocationChange: (location: ReaderLocation) => void;
+      },
+      ref: ForwardedRef<ReaderHandle>,
+    ) {
+      React.useImperativeHandle(ref, () => ({
+        getLocation: () => location,
+        getAiContext: () => Promise.resolve(context),
+      }));
+      const { onLocationChange, onSelectionChange } = props;
+      React.useEffect(() => {
+        onLocationChange(location);
+      }, [onLocationChange]);
+      return (
+        <div data-testid="reader">
+          <button
+            type="button"
+            onClick={() => {
+              onSelectionChange(selectedPassage);
+            }}
+          >
+            Select passage
+          </button>
+        </div>
+      );
+    }),
+  };
+});
+
+vi.mock('./PlainReadingPage', () => ({
+  PlainReadingPage: (props: {
+    readonly context: AiReaderContext;
+    readonly onClose: () => void;
+  }) => (
+    <div role="dialog" aria-label="Plain reading">
+      <span data-testid="plain-context">{props.context.text}</span>
+      <button type="button" onClick={props.onClose}>
+        Close plain reading
       </button>
     </div>
   ),
@@ -112,6 +156,38 @@ describe('ReaderShell Ask AI surfaces', () => {
       expect(screen.queryByRole('dialog', { name: 'Ask AI thread' })).not.toBeInTheDocument();
     });
     expect(askButton).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('opens plain reading with the current reader context and closes it', async () => {
+    render(
+      <ReaderShell
+        entryId="entry-plain"
+        book={{ format: 'markdown', name: 'Test.md', text: '# Test' }}
+        theme="light"
+        error={null}
+        onToggleTheme={vi.fn()}
+        onClose={vi.fn()}
+        onOpenFile={vi.fn()}
+      />,
+    );
+
+    await screen.findByTestId('reader');
+    const plainButton = screen.getByRole('button', { name: 'Plain' });
+    await waitFor(() => {
+      expect(plainButton).toBeEnabled();
+    });
+    fireEvent.click(plainButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Plain reading' });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByTestId('plain-context')).toHaveTextContent(
+      'A source passage from the current page.',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close plain reading' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Plain reading' })).not.toBeInTheDocument();
+    });
   });
 
   it('toggles the floating thread closed from the Ask AI toolbar button', async () => {

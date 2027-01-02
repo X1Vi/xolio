@@ -39,6 +39,9 @@ const AiThreadWindow = lazy(() =>
 const TranslatePage = lazy(() =>
   import('./TranslatePage').then((module) => ({ default: module.TranslatePage })),
 );
+const PlainReadingPage = lazy(() =>
+  import('./PlainReadingPage').then((module) => ({ default: module.PlainReadingPage })),
+);
 const MarksPanel = lazy(() =>
   import('./MarksPanel').then((module) => ({ default: module.MarksPanel })),
 );
@@ -76,6 +79,10 @@ export function ReaderShell(props: ReaderShellProps) {
   const [translateContext, setTranslateContext] = useState<AiReaderContext | null>(null);
   const [translateLoading, setTranslateLoading] = useState(false);
   const [translateNotice, setTranslateNotice] = useState<string | null>(null);
+  const [plainOpen, setPlainOpen] = useState(false);
+  const [plainContext, setPlainContext] = useState<AiReaderContext | null>(null);
+  const [plainLoading, setPlainLoading] = useState(false);
+  const [plainNotice, setPlainNotice] = useState<string | null>(null);
   const [marksOpen, setMarksOpen] = useState(false);
   const [displayOpen, setDisplayOpen] = useState(false);
   const { settings: display, updateSettings, resetSettings } = useReaderSettings();
@@ -119,6 +126,8 @@ export function ReaderShell(props: ReaderShellProps) {
     }
     setTranslateLoading(true);
     setTranslateNotice(null);
+    setPlainNotice(null);
+    setPlainOpen(false);
     void reader
       .getAiContext()
       .catch(() => null)
@@ -141,6 +150,40 @@ export function ReaderShell(props: ReaderShellProps) {
       })
       .finally(() => {
         setTranslateLoading(false);
+      });
+  }, [selection]);
+
+  const openPlainReading = useCallback(() => {
+    const reader = readerRef.current;
+    if (reader === null) {
+      return;
+    }
+    setPlainLoading(true);
+    setPlainNotice(null);
+    setTranslateNotice(null);
+    setTranslateOpen(false);
+    void reader
+      .getAiContext()
+      .catch(() => null)
+      .then((context) => {
+        if (context !== null) {
+          setPlainContext(context);
+          setPlainOpen(true);
+          setAiSurface('closed');
+          return;
+        }
+        if (selection !== null && selection.text.trim() !== '') {
+          setPlainContext({ text: selection.text, label: 'Selected text' });
+          setPlainOpen(true);
+          setAiSurface('closed');
+          return;
+        }
+        setPlainNotice(
+          'No page text is available to simplify. Select text or open another page.',
+        );
+      })
+      .finally(() => {
+        setPlainLoading(false);
       });
   }, [selection]);
 
@@ -199,10 +242,21 @@ export function ReaderShell(props: ReaderShellProps) {
             aria-expanded={aiSurface !== 'closed'}
             onClick={() => {
               setTranslateOpen(false);
+              setPlainOpen(false);
               setAiSurface((current) => (current === 'closed' ? 'thread' : 'closed'));
             }}
           >
             <UiIcon name="sparkles" /><span className="action-label">Ask AI</span>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            disabled={plainLoading || currentLocation === null}
+            onClick={openPlainReading}
+            aria-busy={plainLoading}
+            title="Read a simplified page with term definitions"
+          >
+            <UiIcon name="plain" /><span className="action-label">{plainLoading ? 'Reading…' : 'Plain'}</span>
           </button>
           <button
             type="button"
@@ -284,6 +338,11 @@ export function ReaderShell(props: ReaderShellProps) {
       {translateNotice !== null && (
         <div className="reader-error" role="status">
           {translateNotice}
+        </div>
+      )}
+      {plainNotice !== null && (
+        <div className="reader-error" role="status">
+          {plainNotice}
         </div>
       )}
       <div className="app-body">
@@ -377,6 +436,21 @@ export function ReaderShell(props: ReaderShellProps) {
               }}
               onOpenSettings={() => {
                 setTranslateOpen(false);
+                setAiSurface('panel');
+              }}
+            />
+          </Suspense>
+        )}
+        {plainOpen && plainContext !== null && (
+          <Suspense fallback={null}>
+            <PlainReadingPage
+              context={plainContext}
+              config={ai.config}
+              onClose={() => {
+                setPlainOpen(false);
+              }}
+              onOpenSettings={() => {
+                setPlainOpen(false);
                 setAiSurface('panel');
               }}
             />
