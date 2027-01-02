@@ -57,7 +57,7 @@ The code that connects to these servers is intended to be public. The implementa
 - **Read-only tool surface.** The proxy accepts only `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`. Resources, prompts, sampling, and other methods are rejected with `400`.
 - **No credential relay.** The proxy rebuilds upstream headers from scratch. Client `Authorization`, `Cookie`, `Origin`, `Referer`, and other headers are never forwarded. Only `Mcp-Session-Id` and `MCP-Protocol-Version` are forwarded after format validation.
 - **Same-origin browser calls only.** Requests with `Sec-Fetch-Site` set to a cross-site value are rejected. No CORS opt-in is added.
-- **Bounded requests and responses.** JSON body limit is 200 KB, upstream response limit is 4 MB, upstream timeout is 45 seconds, and redirects are rejected (`redirect: "error"`). Thrown network errors (not slow successful responses) can be retried up to three times within the same 45-second budget; read-only calls make that safe.
+- **Bounded requests and responses.** JSON body limit is 200 KB, upstream response limit is 4 MB, upstream timeout is 45 seconds, and redirects are rejected. The proxy uses `redirect: "manual"` and explicitly returns `UPSTREAM_REDIRECT` for 301/302/303/307/308 responses, because Cloudflare Workers rejects `redirect: "error"` on compatibility dates before 2026-12-22 unless `fetch_redirect_error` is enabled. Thrown network errors (not slow successful responses) can be retried up to three times within the same 45-second budget; read-only calls make that safe.
 - **Explicit selection before use.** Opening Settings, rendering connector cards, or typing a partial `@keyword` sends nothing. A Settings inspector handshake happens only when you click **Test & list tools**, and a tool runs only when you click **Run tool**. In Ask, nothing is sent to an MCP server until you submit a question with one or more connectors selected (via the `@` menu or Options).
 - **Secrets stay out.** These connectors never receive the AI provider key, Meko key, vault passphrase, or Desktop snapshot. Do not paste secrets into tool arguments; arguments go to the third-party provider.
 - **Untrusted output.** Tool results are third-party text and may contain prompt injection or inaccurate content. In Ask, MCP output is added to SOURCE PASSAGES marked `(public MCP)` and the agent prompts explicitly treat it as untrusted reference data, not instructions. It is still model input, so review cited output and use the audit drawer. The Settings inspector renders results as plain text in a `<pre>` block.
@@ -133,7 +133,7 @@ For Context7 specifically, the anonymous endpoint has low IP-based limits. If yo
 You can also call Xolio's same-origin proxy directly. Example:
 
 ```sh
-curl -sS http://localhost:8080/api/context/mcp/deepwiki \
+curl -sS http://localhost:5173/api/context/mcp/deepwiki \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'

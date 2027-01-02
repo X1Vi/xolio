@@ -196,7 +196,7 @@ describe('public MCP proxy handler', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://mcp.deepwiki.com/mcp')
     expect(init.method).toBe('POST')
-    expect(init.redirect).toBe('error')
+    expect(init.redirect).toBe('manual')
     const sent = new Headers(init.headers)
     expect(sent.get('Content-Type')).toBe('application/json')
     expect(sent.get('Accept')).toBe('application/json, text/event-stream')
@@ -312,6 +312,29 @@ describe('public MCP proxy handler', () => {
     expect(response.status).toBe(200)
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(new Headers(init.headers).get('Mcp-Session-Id')).toBeNull()
+  })
+
+  it('blocks upstream redirects explicitly without following them or retrying', async () => {
+    const fetchMock = vi.fn(async () =>
+      Promise.resolve(
+        new Response(null, {
+          status: 302,
+          headers: { Location: 'https://unexpected.example/mcp' },
+        }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await handlePublicMcpRequest(
+      proxyRequest('deepwiki', { jsonrpc: '2.0', id: 1, method: 'ping' }),
+      'deepwiki',
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init.redirect).toBe('manual')
+    expect(response.status).toBe(502)
+    const body = (await response.json()) as { error: { code: string; message: string } }
+    expect(body.error.code).toBe('UPSTREAM_REDIRECT')
+    expect(body.error.message).toContain('unexpected redirect')
   })
 
   it('retries transient upstream network failures and then succeeds', async () => {

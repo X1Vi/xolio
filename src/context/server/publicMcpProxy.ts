@@ -13,6 +13,7 @@ const ALLOWED_METHODS = new Set([
   'tools/list',
   'tools/call',
 ])
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const SESSION_ID_PATTERN = /^[\x21-\x7e]{1,4096}$/
 const PROTOCOL_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -206,7 +207,10 @@ export async function handlePublicMcpRequest(
         method: 'POST',
         headers: upstreamHeaders,
         body: JSON.stringify(validated.payload),
-        redirect: 'error',
+        // Workers rejects redirect: 'error' before sending unless compatibility
+        // date >= 2026-12-22 or fetch_redirect_error is enabled. Manual mode is
+        // supported everywhere; we reject redirect responses explicitly below.
+        redirect: 'manual',
         signal: AbortSignal.timeout(remainingMs),
       })
       upstreamError = undefined
@@ -221,6 +225,13 @@ export async function handlePublicMcpRequest(
       }
       break
     }
+  }
+  if (upstream !== undefined && REDIRECT_STATUSES.has(upstream.status)) {
+    return jsonError(
+      502,
+      'UPSTREAM_REDIRECT',
+      `${connector.name} returned an unexpected redirect, which Xolio blocked.`,
+    )
   }
   if (upstream === undefined) {
     const timedOut =
